@@ -130,6 +130,7 @@ class Parser
 
     bool parse_O_GPR_C_GPR_C_GPR();
     bool parse_O_GPR_C_GPR_C_I();
+    bool parse_O_GPR_C_GPR_C_VTYPEI();
     bool parse_O_GPR_C_I();
     bool parse_O_GPR_C_GPR_C_IL();
     bool parse_O_GPR_C_GPR_C_DL();

@@ -52,6 +52,11 @@ printIntermediateCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCo
             code = block.getOpcode() + " " + block.getRd() + " " + block.getImm() + " <" +
                    block.getLabel() + ">";
         }
+        else if (instruction_set::isValidVTypeIInstruction(block.getOpcode()))
+        {
+            code = block.getOpcode() + " " + block.getRd() + " " +
+                    block.getRs1() + " " + block.getImm();
+        }
         else
         {
             code = block.getOpcode() + " " + block.getImm();
@@ -131,6 +136,26 @@ uint32_t generateI3TypeMachineCode(const ICUnit &block)
     machineCode |= (encoding.funct3.to_ulong() << 12);
     machineCode |= (rd << 7);
     machineCode |= encoding.opcode.to_ulong();
+    return machineCode;
+}
+
+uint32_t generateVTypeIMachineCode(const ICUnit &block)
+{
+    const auto &encoding =
+        instruction_set::VTypeI_type_instruction_encoding_map.at(block.getOpcode());
+
+    const uint32_t rd = extractRegisterIndex(block.getRd());
+    const uint32_t rs1 = extractRegisterIndex(block.getRs1());
+    const uint32_t vtypei = static_cast<uint32_t>(std::stoi(block.getImm()));
+
+    uint32_t machineCode = 0;
+
+    machineCode |= ((vtypei & 0x7FF) << 20);
+    machineCode |= (rs1 << 15);
+    machineCode |= (encoding.funct3.to_ulong() << 12);
+    machineCode |= (rd << 7);
+    machineCode |= encoding.opcode.to_ulong();
+
     return machineCode;
 }
 
@@ -433,6 +458,10 @@ generateMachineCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCode
         else if (instruction_set::isValidFDSTypeInstruction(block.getOpcode()))
         {
             code = generateFDSTypeMachineCode(block);
+        }
+        else if (instruction_set::isValidVTypeIInstruction(block.getOpcode()))
+        {
+            code = generateVTypeIMachineCode(block);
         }
         else
         {

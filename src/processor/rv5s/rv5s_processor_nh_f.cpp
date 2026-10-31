@@ -207,6 +207,7 @@ void RV5StageProcessorNHF::pipeline_execute()
 {
 
     uint32_t instruction = id_ex_reg_.instruction;
+    // Existing code continues...
     alu::AluOp alu_operation = control_unit_.GetAluSignal(instruction, id_ex_reg_.alu_op > 0);
     bool overflow;
     uint64_t alu_result;
@@ -305,12 +306,34 @@ void RV5StageProcessorNHF::pipeline_execute()
         }
 
         // --- EXECUTION ---
-        std::tie(alu_result, overflow) = alu::Alu::execute(alu_operation, alu_in1, alu_in2);
+        // --- EXECUTION ---
+uint8_t opcode = instruction & 0x7F;
+uint8_t funct3 = (instruction >> 12) & 0x7;
 
-        if ((id_ex_reg_.instruction & 0b1111111) == 0b0110111) // lui
-        {
-            alu_result = static_cast<uint64_t>(id_ex_reg_.imm << 12);
-        }
+if (opcode == 0b1010111 && funct3 == 0b111 &&
+    ((instruction >> 31) & 1) == 0)
+{
+    // vsetvli: currently supporting vtypei = 0
+    uint64_t avl = alu_in1;
+    uint64_t vlmax = 16;  // VLEN=128, SEW=8, LMUL=1
+
+    uint64_t new_vl = (avl < vlmax) ? avl : vlmax;
+
+    registers_.WriteCsr(0xC20, new_vl);  // vl
+    registers_.WriteCsr(0xC21, 0);       // vtype
+
+    alu_result = new_vl;
+}
+else
+{
+    std::tie(alu_result, overflow) =
+        alu::Alu::execute(alu_operation, alu_in1, alu_in2);
+
+    if (opcode == 0b0110111) // lui
+    {
+        alu_result = static_cast<uint64_t>(id_ex_reg_.imm << 12);
+    }
+}
 
         // Latch data for EX/MEM Register
 

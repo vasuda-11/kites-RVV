@@ -186,6 +186,8 @@ std::unordered_map<Instruction, InstructionEncoding> instruction_encoding_map = 
     {Instruction::kfnmsub_d, {0b1001011, 0b01, -1, -1, -1, -1}},
     {Instruction::kfnmadd_d, {0b1001111, 0b01, -1, -1, -1, -1}},
 
+    {Instruction::kvsetvli, {0b1010111, -1, 0b111, -1, -1, -1}},
+
 };
 
 std::unordered_map<std::string, Instruction> instruction_string_map = {
@@ -346,8 +348,9 @@ std::unordered_map<std::string, Instruction> instruction_string_map = {
     {"flw", Instruction::kflw},
     {"fsw", Instruction::kfsw},
     {"fld", Instruction::kfld},
-    {"fsd", Instruction::kfsd}
+    {"fsd", Instruction::kfsd},
 
+    {"vsetvli", Instruction::kvsetvli}
 };
 
 static const std::unordered_set<std::string> valid_instructions = {
@@ -375,7 +378,10 @@ static const std::unordered_set<std::string> valid_instructions = {
     "fld", "fsd", "fmadd.d", "fmsub.d", "fnmsub.d", "fnmadd.d", "fadd.d", "fsub.d", "fmul.d",
     "fdiv.d", "fsqrt.d", "fsgnj.d", "fsgnjn.d", "fsgnjx.d", "fmin.d", "fmax.d", "fcvt.s.d",
     "fcvt.d.s", "feq.d", "flt.d", "fle.d", "fclass.d", "fcvt.w.d", "fcvt.wu.d", "fcvt.d.w",
-    "fcvt.d.wu", "fcvt.l.d", "fcvt.lu.d", "fmv.x.d", "fcvt.d.l", "fcvt.d.lu", "fmv.d.x"
+    "fcvt.d.wu", "fcvt.l.d", "fcvt.lu.d", "fmv.x.d", "fcvt.d.l", "fcvt.d.lu", "fmv.d.x",
+
+    //Vtype
+    "vsetvli"
 
 };
 
@@ -430,6 +436,8 @@ static const std::unordered_set<std::string> I2TypeInstructions = {"slli",  "srl
                                                                    "slliw", "srliw", "sraiw"};
 
 static const std::unordered_set<std::string> I3TypeInstructions = {"ecall", "ebreak"};
+
+static const std::unordered_set<std::string> VTypeIInstructions = {"vsetvli"};
 
 static const std::unordered_set<std::string> STypeInstructions = {"sb", "sh", "sw", "sd"};
 
@@ -486,7 +494,7 @@ static const std::unordered_set<std::string> FDExtensionR2TypeInstructions = {
 static const std::unordered_set<std::string> FDExtensionR3TypeInstructions = {
     "fmv.x.w",
     "fmv.w.x",
-    "fclass.s"
+    "fclass.s",
     "fclass.d",
     "fmv.x.d",
     "fmv.d.x",
@@ -586,6 +594,10 @@ std::unordered_map<std::string, I2TypeInstructionEncoding> I2_type_instruction_e
     {"slliw", {0b0011011, 0b001, 0b000000}}, // O_GPR_C_GPR_C_I
     {"srliw", {0b0011011, 0b101, 0b000000}}, // O_GPR_C_GPR_C_I
     {"sraiw", {0b0011011, 0b101, 0b010000}}, // O_GPR_C_GPR_C_I
+};
+
+std::unordered_map<std::string, VTypeIInstructionEncoding> VTypeI_type_instruction_encoding_map = {
+    {"vsetvli", {0b1010111, 0b111}}
 };
 
 std::unordered_map<std::string, STypeInstructionEncoding> S_type_instruction_encoding_map = {
@@ -966,7 +978,8 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"fmv.d.x", {SyntaxType::O_FPR_C_GPR}}, // f[n][0:63] to x[m][0:63], 64-bit floating-point value
                                             // from an x (integer) register into an f
                                             // (floating-point) register without conversion
-
+    
+    {"vsetvli", {SyntaxType::O_GPR_C_GPR_C_VTYPEI}},
 };
 
 bool isValidInstruction(const std::string &instruction)
@@ -1080,6 +1093,11 @@ bool isValidFDITypeInstruction(const std::string &instruction)
 bool isValidFDSTypeInstruction(const std::string &instruction)
 {
     return (FDExtensionSTypeInstructions.find(instruction) != FDExtensionSTypeInstructions.end());
+}
+
+bool isValidVTypeIInstruction(const std::string &instruction)
+{
+   return (VTypeIInstructions.find(instruction) != VTypeIInstructions.end()); 
 }
 
 bool isFInstruction(const uint32_t &instruction)
@@ -1206,6 +1224,7 @@ std::string getExpectedSyntaxes(const std::string &opcode)
         {SyntaxType::O_GPR_C_FPR_C_RM, "<gp-reg>, <fp-reg>, <rm>"},
         {SyntaxType::O_GPR_C_FPR_C_FPR, "<gp-reg>, <fp-reg>, <fp-reg>"},
         {SyntaxType::O_FPR_C_I_LP_GPR_RP, "<fp-reg>, <imm>(<gp-reg>)"},
+        {SyntaxType::O_GPR_C_GPR_C_VTYPEI, "<gp-reg>, <gp-reg>, <vtypei>"},
     };
 
     std::string syntaxes;
@@ -1237,6 +1256,8 @@ InstructionType getInstructionType(const std::string &instruction)
         return InstructionType::I_TYPE;
     if (isValidI3TypeInstruction(instruction))
         return InstructionType::I_TYPE;
+    if (isValidVTypeIInstruction(instruction))
+        return InstructionType::V_TYPE;
     if (isValidSTypeInstruction(instruction))
         return InstructionType::S_TYPE;
     if (isValidBTypeInstruction(instruction))
@@ -1795,6 +1816,20 @@ std::string disassemble(uint32_t instruction)
         if (funct7 == 0b1111001 && rs2 == 0)
             return "fmv.d.x " + fr(rd) + ", " + xr(rs1);
 
+        break;
+    }
+        case 0b1010111:
+    { // Vector instructions
+        if (funct3 == 0b111 && ((instruction >> 31) & 1) == 0)
+        {
+            uint16_t vtypei = (instruction >> 20) & 0x7FF;
+
+            char vtypeBuf[8];
+            snprintf(vtypeBuf, sizeof(vtypeBuf), "0x%03x", vtypei);
+
+            return "vsetvli " + xr(rd) + ", " + xr(rs1) + ", " +
+                   std::string(vtypeBuf);
+        }
         break;
     }
 

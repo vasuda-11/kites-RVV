@@ -26,6 +26,8 @@ void RegisterFile::Reset()
     for (auto &vreg : vpr_) vreg.fill(0);
     csr_.fill(0);
     csr_[0x002] = 0b000; // Default: RNE (IEEE 754)
+    csr_[0xC20] = 0;                  // vl = 0
+    csr_[0xC21] = (1ULL << 63);      // vtype.vill = 1 (RV64)
     emit registerResetSignal();
 }
 
@@ -82,6 +84,8 @@ uint64_t RegisterFile::ReadCsr(size_t reg) const
 {
     if (reg >= NUM_CSR)
         throw std::out_of_range("Invalid CSR index");
+    if (reg == 0xC22)
+        return VLEN_BYTES;
     return csr_[reg];
 }
 
@@ -89,6 +93,8 @@ void RegisterFile::WriteCsr(size_t reg, uint64_t value)
 {
     if (reg >= NUM_CSR)
         throw std::out_of_range("Invalid CSR index");
+    if (reg == 0xC22)
+        return;
     csr_[reg] = value;
 }
 
@@ -169,12 +175,15 @@ const std::unordered_set<std::string> valid_vector_registers = {
     "v22",  "v23",  "v24",  "v25",  "v26",  "v27",  "v28",  "v29",  "v30",  "v31"
 };
 
-const std::unordered_set<std::string> valid_csr_registers = {"fflags", "frm", "fcsr"};
+const std::unordered_set<std::string> valid_csr_registers = {"fflags", "frm", "fcsr", "vl", "vtype", "vlenb"};
 
 const std::unordered_map<std::string, int> csr_to_address{
     {"fflags", 0x001},
     {"frm", 0x002},
     {"fcsr", 0x003},
+    {"vl", 0xC20},
+    {"vtype", 0xC21},
+    {"vlenb", 0xC22}
 };
 
 const std::unordered_map<std::string, std::string> reg_alias_to_name = {
