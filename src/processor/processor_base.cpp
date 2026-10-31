@@ -167,6 +167,9 @@ int32_t ProcessorBase::ImmGenerator(uint32_t instruction)
     case 0b0010011: // alu Immediate (ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI)
     case 0b0000011: // Load (LB, LH, LW, LD, LBU, LHU, LWU)
     case 0b1100111: // JALR
+    case 0b1010111: // V-type (vsetvli)
+    imm = (instruction >> 20) & 0x7FF;
+    break;
     case 0b0001111: // FENCE
     case 0b0000111: // FLW, FLD (Floating-point load)
         imm = (instruction >> 20) & 0xFFF;
