@@ -4,6 +4,8 @@
 #include <QBrush>
 #include <QDebug>
 #include <QPalette>
+#include <QByteArray>
+#include <cstring>
 
 namespace Kites
 {
@@ -15,6 +17,8 @@ RegisterModel::RegisterModel(QObject *parent, RegisterFile *regfile) : QAbstract
             &RegisterModel::updateRegisterValue);
     connect(m_currentRegisterFile, &RegisterFile::updateFRegister, this,
             &RegisterModel::updateFRegisterValue);
+    connect(m_currentRegisterFile, &RegisterFile::updateVRegister, this,
+        &RegisterModel::updateVRegisterValue);       
     connect(m_currentRegisterFile, &RegisterFile::registerResetSignal, this,
             &RegisterModel::registerResetSlot);
 }
@@ -22,7 +26,7 @@ RegisterModel::RegisterModel(QObject *parent, RegisterFile *regfile) : QAbstract
 int RegisterModel::rowCount(const QModelIndex &parent) const
 {
     Q_UNUSED(parent);
-    return 64;
+    return 96;
 }
 
 int RegisterModel::columnCount(const QModelIndex &parent) const
@@ -85,9 +89,13 @@ QVariant RegisterModel::data(const QModelIndex &index, int role) const
             {
                 return QString("x%1").arg(row);
             }
-            else
+            else if(row<64)
             {
                 return QString("f%1").arg(row - 32);
+            }
+             else
+            {
+                return QString("v%1").arg(row - 64);
             }
         case 1: // Register Alias
         {
@@ -155,7 +163,40 @@ QVariant RegisterModel::data(const QModelIndex &index, int role) const
             }
             else
             {
-                return QString("");
+                int vIndex = static_cast<int>(row - 64);
+
+    auto value = m_currentRegisterFile->ReadVpr(vIndex);
+
+    QString hexValue;
+
+    for (int i = 0; i < 16; i++)
+    {
+        hexValue += QString("%1")
+                        .arg(value[i], 2, 16, QChar('0'))
+                        .toUpper();
+    }
+
+    switch (m_displayBase)
+    {
+        case Base::Hexadecimal:
+            return QString("0x") + hexValue;
+
+        case Base::Binary:
+        {
+            QString binaryValue;
+
+            for (int i = 0; i < 16; i++)
+            {
+                binaryValue += QString("%1")
+                                   .arg(value[i], 8, 2, QChar('0'));
+            }
+
+            return QString("0b") + binaryValue;
+        }
+
+        case Base::Decimal:
+            return QString("Decimal display unavailable for 128-bit vector");
+    }
             } // TODO : add floating point register support
         }
         default:
@@ -174,6 +215,8 @@ void RegisterModel::changeRegisterFile(RegisterFile *regfile)
     connect(m_currentRegisterFile, &RegisterFile::updateFRegister, this,
             &RegisterModel::updateFRegisterValue);
     // maybe we can directly connect it to
+    connect(m_currentRegisterFile, &RegisterFile::updateVRegister, this,
+        &RegisterModel::updateVRegisterValue);
     connect(m_currentRegisterFile, &RegisterFile::registerResetSignal, this,
             &RegisterModel::registerResetSlot);
     endResetModel();
@@ -199,6 +242,18 @@ void RegisterModel::updateFRegisterValue(size_t regIndex, uint64_t value)
     //QModelIndex index = this->index(static_cast<int>(regIndex + 32), 2);
     m_highlightedRegisterIndex = regIndex + 32; // Update highlighted register index
     // emit dataChanged(index,index);
+    beginResetModel();
+    endResetModel();
+}
+
+void RegisterModel::updateVRegisterValue(
+    size_t regIndex,
+    std::array<uint8_t, 16> value)
+{
+    Q_UNUSED(value);
+
+    m_highlightedRegisterIndex = regIndex + 64;
+
     beginResetModel();
     endResetModel();
 }
