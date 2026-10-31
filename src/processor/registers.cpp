@@ -23,6 +23,7 @@ void RegisterFile::Reset()
 {
     gpr_.fill(0);
     fpr_.fill(0.0);
+    for (auto &vreg : vpr_) vreg.fill(0);
     csr_.fill(0);
     csr_[0x002] = 0b000; // Default: RNE (IEEE 754)
     emit registerResetSignal();
@@ -63,6 +64,20 @@ void RegisterFile::WriteFpr(size_t reg, uint64_t value)
     emit updateFRegister(reg, value);
 }
 
+std::array<uint8_t, RegisterFile::VLEN_BYTES> RegisterFile::ReadVpr(size_t reg) const
+{
+    if(reg >= NUM_VPR) throw std::out_of_range("Invalid VPR index");
+    return vpr_[reg];
+}
+
+void RegisterFile::WriteVpr(size_t reg, const std::array<uint8_t, RegisterFile::VLEN_BYTES>& value)
+{
+    if (reg >= NUM_VPR)
+        throw std::out_of_range("Invalid VPR index");
+    vpr_[reg] = value;
+    emit updateVRegister(reg, value);
+}
+
 uint64_t RegisterFile::ReadCsr(size_t reg) const
 {
     if (reg >= NUM_CSR)
@@ -87,6 +102,11 @@ std::vector<uint64_t> RegisterFile::GetFprValues() const
     return {fpr_.begin(), fpr_.end()};
 }
 
+std::array<std::array<uint8_t, RegisterFile::VLEN_BYTES>, RegisterFile::NUM_VPR> RegisterFile::GetVprValues() const
+{
+    return vpr_;
+}
+
 void RegisterFile::ModifyRegister(const std::string &reg_name, uint64_t value)
 {
     std::string reg_name_n = reg_alias_to_name.at(reg_name);
@@ -106,6 +126,19 @@ void RegisterFile::ModifyRegister(const std::string &reg_name, uint64_t value)
     {
         throw std::invalid_argument("Invalid register name: " + reg_name_n);
     }
+}
+
+void RegisterFile::ModifyVectorRegister(const std::string &reg_name, const std::array<uint8_t, RegisterFile::VLEN_BYTES>& value){
+    auto it = reg_alias_to_name.find(reg_name);
+    if(it==reg_alias_to_name.end()){
+        throw std::invalid_argument("Invalid register name: " + reg_name);
+    }
+    std::string reg_name_n = it->second;
+    if(!IsValidVectorRegister(reg_name_n))
+    {
+        throw std::invalid_argument("Invalid Vector Register: " + reg_name_n);
+    }
+    WriteVpr(std::stoi(reg_name_n.substr(1)), value);
 }
 
 const std::unordered_set<std::string> valid_general_purpose_registers = {
@@ -128,6 +161,12 @@ const std::unordered_set<std::string> valid_floating_point_registers = {
     "fs6",  "fs7",  "fs8",  "fs9",  "fs10", "fs11", "ft8",  "ft9",  "ft10", "ft11", "ft12",
     "ft13", "ft14", "ft15", "ft16", "ft17", "ft18", "ft19", "ft20", "ft21", "ft22", "ft23",
     "ft24", "ft25", "ft26", "ft27", "ft28", "ft29", "ft30", "ft31",
+};
+
+const std::unordered_set<std::string> valid_vector_registers = {
+    "v0",   "v1",   "v2",   "v3",   "v4",   "v5",   "v6",   "v7",   "v8",   "v9",   "v10",
+    "v11",  "v12",  "v13",  "v14",  "v15",  "v16",  "v17",  "v18",  "v19",  "v20",  "v21",
+    "v22",  "v23",  "v24",  "v25",  "v26",  "v27",  "v28",  "v29",  "v30",  "v31"
 };
 
 const std::unordered_set<std::string> valid_csr_registers = {"fflags", "frm", "fcsr"};
@@ -171,6 +210,14 @@ const std::unordered_map<std::string, std::string> reg_alias_to_name = {
     {"f25", "f25"},       {"f26", "f26"},  {"f27", "f27"},   {"f28", "f28"}, {"f29", "f29"},
     {"f30", "f30"},       {"f31", "f31"},
 
+    {"v0", "v0"},         {"v1", "v1"},    {"v2", "v2"},     {"v3", "v3"},   {"v4", "v4"},
+    {"v5", "v5"},         {"v6", "v6"},    {"v7", "v7"},     {"v8", "v8"},   {"v9", "v9"},
+    {"v10", "v10"},       {"v11", "v11"},  {"v12", "v12"},   {"v13", "v13"}, {"v14", "v14"},
+    {"v15", "v15"},       {"v16", "v16"},  {"v17", "v17"},   {"v18", "v18"}, {"v19", "v19"},
+    {"v20", "v20"},       {"v21", "v21"},  {"v22", "v22"},   {"v23", "v23"}, {"v24", "v24"},
+    {"v25", "v25"},       {"v26", "v26"},  {"v27", "v27"},   {"v28", "v28"}, {"v29", "v29"},
+    {"v30", "v30"},       {"v31", "v31"},
+
     {"fflags", "fflags"}, {"frm", "frm"},  {"fcsr", "fcsr"},
 
 };
@@ -185,8 +232,14 @@ bool IsValidFloatingPointRegister(const std::string &reg)
     return valid_floating_point_registers.find(reg) != valid_floating_point_registers.end();
 }
 
+bool IsValidVectorRegister(const std::string &reg)
+{
+    return valid_vector_registers.find(reg) != valid_vector_registers.end();
+}
+
 bool IsValidCsr(const std::string &reg)
 {
     return valid_csr_registers.find(reg) != valid_csr_registers.end();
+    
 }
 }//namespace Kites

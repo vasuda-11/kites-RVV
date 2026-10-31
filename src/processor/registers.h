@@ -13,6 +13,8 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <cstdint>
+
 
 namespace Kites
 {
@@ -25,9 +27,13 @@ class RegisterFile : public QObject
   private:
     static constexpr size_t NUM_GPR = 32; ///< Number of General-Purpose Registers (GPR).
     static constexpr size_t NUM_FPR = 32; ///< Number of Floating-Point Registers (FPR).
+    static constexpr size_t NUM_VPR = 32; ///< Number of vector purpose registers (VPR)
+    static constexpr size_t VLEN_BITS = 128; ///< 128 bits per register
+    static constexpr size_t VLEN_BYTES = VLEN_BITS/8; ///< Number of bytes per register
 
     std::array<uint64_t, NUM_GPR> gpr_ = {}; ///< Array for storing GPR values.
     std::array<uint64_t, NUM_FPR> fpr_ = {}; ///< Array for storing FPR values.
+    std::array<std::array<uint8_t, VLEN_BYTES>, NUM_VPR> vpr_ = {}; ///< Array for storing VPR values.
 
     static constexpr size_t NUM_CSR = 4096; ///< Number of Control and Status Registers (CSR).
 
@@ -79,6 +85,10 @@ class RegisterFile : public QObject
      */
     void WriteFpr(size_t reg, uint64_t value);
 
+    [[nodiscard]] std::array<uint8_t, VLEN_BYTES> ReadVpr(size_t reg) const;
+
+    void WriteVpr(size_t reg, const std::array<uint8_t, VLEN_BYTES>& value);
+
     [[nodiscard]] uint64_t ReadCsr(size_t reg) const;
 
     void WriteCsr(size_t reg, uint64_t value);
@@ -95,17 +105,23 @@ class RegisterFile : public QObject
      */
     [[nodiscard]] std::vector<uint64_t> GetFprValues() const;
 
+    [[nodiscard]] std::array<std::array<uint8_t, VLEN_BYTES>, NUM_VPR> GetVprValues() const;
+
     void ModifyRegister(const std::string &reg_name, uint64_t value);
+    void ModifyVectorRegister(const std::string &reg_name,const std::array<uint8_t, VLEN_BYTES>& value);
 
   signals:
     void updateRegister(size_t regIndex, uint64_t value);
     void updateFRegister(size_t regIndex, uint64_t value);
+    void updateVRegister(size_t regIndex, std::array<uint8_t,VLEN_BYTES> value);
     void registerResetSignal();
 };
 
 extern const std::unordered_set<std::string> valid_general_purpose_registers;
 
 extern const std::unordered_set<std::string> valid_floating_point_registers;
+
+extern const std::unordered_set<std::string> valid_vector_registers;
 
 extern const std::unordered_set<std::string> valid_csr_registers;
 
@@ -119,6 +135,8 @@ extern const std::unordered_map<std::string, std::string> reg_alias_to_name;
 bool IsValidGeneralPurposeRegister(const std::string &reg);
 
 bool IsValidFloatingPointRegister(const std::string &reg);
+
+bool IsValidVectorRegister(const std::string &reg);
 
 bool IsValidCsr(const std::string &reg);
 }//namespace Kites
