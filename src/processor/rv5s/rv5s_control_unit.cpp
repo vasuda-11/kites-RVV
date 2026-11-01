@@ -78,6 +78,18 @@ void RV5SControlUnit::SetControlSignals(uint32_t instruction)
         alu_op_ = 2; // Decode as R-type
         break;
 
+    case 0b1010111: // RVV Vector Instructions
+    {
+    uint8_t funct3 = (instruction >> 12) & 0b111;
+
+    // vsetvli has funct3 = 111.
+    if (funct3 == 0b111)
+    {
+        reg_write_ = true;
+    }
+    break;
+    }    
+
     // F and D Extensions
     case 0b0000111: // F-Type Load (FLW, FLD)
         alu_src_ = true;
