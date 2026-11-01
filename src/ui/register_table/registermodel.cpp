@@ -18,15 +18,19 @@ RegisterModel::RegisterModel(QObject *parent, RegisterFile *regfile) : QAbstract
     connect(m_currentRegisterFile, &RegisterFile::updateFRegister, this,
             &RegisterModel::updateFRegisterValue);
     connect(m_currentRegisterFile, &RegisterFile::updateVRegister, this,
-        &RegisterModel::updateVRegisterValue);       
+        &RegisterModel::updateVRegisterValue); 
+    connect(m_currentRegisterFile, &RegisterFile::updateCsr, this,
+        &RegisterModel::updateCsrValue);          
     connect(m_currentRegisterFile, &RegisterFile::registerResetSignal, this,
             &RegisterModel::registerResetSlot);
+
+            
 }
 
 int RegisterModel::rowCount(const QModelIndex &parent) const
 {
     Q_UNUSED(parent);
-    return 96;
+    return 99;
 }
 
 int RegisterModel::columnCount(const QModelIndex &parent) const
@@ -85,27 +89,39 @@ QVariant RegisterModel::data(const QModelIndex &index, int role) const
         switch (index.column())
         {
         case 0: // Register Name
-            if (row < 32)
-            {
-                return QString("x%1").arg(row);
-            }
-            else if(row<64)
-            {
-                return QString("f%1").arg(row - 32);
-            }
-             else
-            {
-                return QString("v%1").arg(row - 64);
-            }
+    if (row < 32)
+    {
+        return QString("x%1").arg(row);
+    }
+    else if (row < 64)
+    {
+        return QString("f%1").arg(row - 32);
+    }
+    else if (row < 96)
+    {
+        return QString("v%1").arg(row - 64);
+    }
+    else if (row == 96)
+    {
+        return QString("vl");
+    }
+    else if (row == 97)
+    {
+        return QString("vtype");
+    }
+    else
+    {
+        return QString("vlenb");
+    }
         case 1: // Register Alias
-        {
-            if (row < 32)
-                return QString(register_names::kGprAliases[row]);
-            else if (row < 64)
-                return QString(register_names::kFprAliases[row - 32]);
-            else
-                return QString("");
-        }
+{
+    if (row < 32)
+        return QString(register_names::kGprAliases[row]);
+    else if (row < 64)
+        return QString(register_names::kFprAliases[row - 32]);
+    else
+        return QString("");
+}
         case 2: // Register Value
         {
             if (row < 32)
@@ -161,7 +177,7 @@ QVariant RegisterModel::data(const QModelIndex &index, int role) const
                 }
                 }
             }
-            else
+            else if(row<96)
             {
                 int vIndex = static_cast<int>(row - 64);
 
@@ -198,6 +214,32 @@ QVariant RegisterModel::data(const QModelIndex &index, int role) const
             return QString("Decimal display unavailable for 128-bit vector");
     }
             } // TODO : add floating point register support
+
+            else
+{
+    size_t csrAddress;
+
+    if (row == 96)
+        csrAddress = 0xC20; // vl
+    else if (row == 97)
+        csrAddress = 0xC21; // vtype
+    else
+        csrAddress = 0xC22; // vlenb
+
+    uint64_t value = m_currentRegisterFile->ReadCsr(csrAddress);
+
+    switch (m_displayBase)
+    {
+    case Base::Hexadecimal:
+        return QString("0x%1").arg(QString::number(value, 16).toUpper());
+
+    case Base::Binary:
+        return QString("0b%1").arg(QString::number(value, 2));
+
+    case Base::Decimal:
+        return QString::number(value);
+    }
+}
         }
         default:
             return QVariant{};
@@ -217,6 +259,8 @@ void RegisterModel::changeRegisterFile(RegisterFile *regfile)
     // maybe we can directly connect it to
     connect(m_currentRegisterFile, &RegisterFile::updateVRegister, this,
         &RegisterModel::updateVRegisterValue);
+    connect(m_currentRegisterFile, &RegisterFile::updateCsr, this,
+        &RegisterModel::updateCsrValue);    
     connect(m_currentRegisterFile, &RegisterFile::registerResetSignal, this,
             &RegisterModel::registerResetSlot);
     endResetModel();
@@ -254,6 +298,16 @@ void RegisterModel::updateVRegisterValue(
 
     m_highlightedRegisterIndex = regIndex + 64;
 
+    beginResetModel();
+    endResetModel();
+}
+
+void RegisterModel::updateCsrValue(size_t csrAddress, uint64_t value)
+{
+    Q_UNUSED(csrAddress);
+    Q_UNUSED(value);
+
+    // Refresh the model so displayed CSR values are read again.
     beginResetModel();
     endResetModel();
 }

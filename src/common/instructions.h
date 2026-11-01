@@ -427,6 +427,8 @@ enum class SyntaxType
     O_GPR_C_CSR_C_GPR, ///< Opcode general-register , csr , general-register
     O_GPR_C_CSR_C_I,   ///< Opcode general-register , csr , immediate
 
+    O_GPR_C_GPR_C_SEW_C_LMUL, ///< Opcode general-register , general-register , SEW , LMUL
+
     O_FPR_C_FPR_C_FPR_C_FPR,      ///< Opcode floating-point-register , floating-point-register ,
                                   ///< floating-point-register , floating-point-register
     O_FPR_C_FPR_C_FPR_C_FPR_C_RM, ///< Opcode floating-point-register , floating-point-register ,

@@ -141,6 +141,7 @@ class Parser
 
     bool parse_O_GPR_C_CSR_C_GPR();
     bool parse_O_GPR_C_CSR_C_I();
+    bool parse_O_GPR_C_GPR_C_SEW_C_LMUL();
 
     bool parse_O_FPR_C_FPR_C_FPR_C_FPR();
     bool parse_O_FPR_C_FPR_C_FPR_C_FPR_C_RM();

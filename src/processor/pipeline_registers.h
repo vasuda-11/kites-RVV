@@ -95,6 +95,11 @@ struct EX_MEM_Register
     uint8_t rd      {0};  // GPR Destination register index
     uint8_t prev_rd {0};  // Previous GPR Destination register index (for one cycle delay)
 
+    // --- Vector configuration result for vsetvli ---
+    bool is_vsetvli {false};
+    uint64_t new_vl {0};
+    uint64_t new_vtype {0};
+
     // --- FPR Results ---
     uint64_t f_alu_result {0};  // FPR Write Data (F-ALU Result, Conversions)
     uint64_t freg2_data   {0};  // Data from frs2, needed for Store instructions
@@ -145,6 +150,10 @@ struct EX_MEM_Register
         mem_write       = false;
         prev_mem_read   = false;
         prev_mem_write  = false;
+
+        is_vsetvli = false;
+        new_vl = 0;
+        new_vtype = 0;
     }
 };
 
@@ -157,6 +166,11 @@ struct MEM_WB_Register
     uint64_t memory_data {0};           // GPR Write Data (Data read from memory in a Load)
     uint64_t alu_result  {0};           // GPR Write Data (ALU result, Link Address, etc.)
     uint8_t  rd          {0};           // GPR Destination register index
+
+    // --- Vector configuration result passed to Writeback ---
+    bool is_vsetvli {false};
+    uint64_t new_vl {0};
+    uint64_t new_vtype {0}; 
 
     uint64_t prev_memory_data {0};  // Previous Memory data (for forwarding)
     uint8_t  prev_rd          {0};  // Previous GPR Destination register index
@@ -204,6 +218,10 @@ struct MEM_WB_Register
         prev_mem_to_reg = false;
         prev_reg_write  = false;
         prev_freg_write = false;
+
+        is_vsetvli = false;
+        new_vl = 0;
+        new_vtype = 0;
     }
 };
 }// namespace Kites
