@@ -235,6 +235,28 @@ uint32_t generateCSRITypeMachineCode(const ICUnit &block)
     return machineCode;
 }
 
+uint32_t generateVsetvliMachineCode(const ICUnit &block)
+{
+    const uint32_t rd = extractRegisterIndex(block.getRd());
+    const uint32_t rs1 = extractRegisterIndex(block.getRs1());
+    const uint32_t vtypei = static_cast<uint32_t>(std::stoul(block.getImm()));
+
+    if (vtypei > 0x7FF)
+    {
+        throw std::runtime_error("Invalid vtypei for vsetvli");
+    }
+
+    uint32_t machineCode = 0;
+
+    machineCode |= (vtypei << 20);
+    machineCode |= (rs1 << 15);
+    machineCode |= (0b111 << 12);
+    machineCode |= (rd << 7);
+    machineCode |= 0x57;
+
+    return machineCode;
+}
+
 uint32_t generateFDRTypeMachineCode(const ICUnit &block)
 {
     const auto &encoding =
@@ -405,6 +427,10 @@ generateMachineCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCode
         else if (instruction_set::isValidCSRITypeInstruction(block.getOpcode()))
         {
             code = generateCSRITypeMachineCode(block);
+        }
+        else if (block.getOpcode() == "vsetvli")
+        {
+            code = generateVsetvliMachineCode(block);
         }
         else if (instruction_set::isValidFDRTypeInstruction(block.getOpcode()))
         {

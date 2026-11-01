@@ -443,6 +443,10 @@ void RV5StageVM_Base::pipeline_memory()
     mem_wb_reg_.rd          = ex_mem_reg_.rd;
     mem_wb_reg_.reg_write   = ex_mem_reg_.reg_write;
     mem_wb_reg_.mem_to_reg  = ex_mem_reg_.mem_to_reg;
+    // Pass vsetvli configuration to Writeback
+    mem_wb_reg_.is_vsetvli = ex_mem_reg_.is_vsetvli;
+    mem_wb_reg_.new_vl = ex_mem_reg_.new_vl;
+    mem_wb_reg_.new_vtype = ex_mem_reg_.new_vtype;
     // Latch FPR fields from EX/MEM
     mem_wb_reg_.frd          = ex_mem_reg_.frd;
     mem_wb_reg_.f_alu_result = ex_mem_reg_.f_alu_result;
@@ -568,6 +572,46 @@ void RV5StageVM_Base::pipeline_writeback()
     {
         instructions_retired_++;
     }
+
+    // Special writeback for vsetvli
+if (mem_wb_reg_.is_vsetvli)
+{
+    // Update the vl CSR and record the change for Undo/Redo.
+    uint64_t old_vl = registers_.ReadCsr(0xC20);
+    if (old_vl != mem_wb_reg_.new_vl)
+    {
+        current_delta_.register_changes.push_back(
+            {0xC20, 1, old_vl, mem_wb_reg_.new_vl});
+    }
+    registers_.WriteCsr(0xC20, mem_wb_reg_.new_vl);
+
+    // Update the vtype CSR and record the change for Undo/Redo.
+    uint64_t old_vtype = registers_.ReadCsr(0xC21);
+    if (old_vtype != mem_wb_reg_.new_vtype)
+    {
+        current_delta_.register_changes.push_back(
+            {0xC21, 1, old_vtype, mem_wb_reg_.new_vtype});
+    }
+    registers_.WriteCsr(0xC21, mem_wb_reg_.new_vtype);
+
+    
+    // vsetvli writes the new vl value to rd, unless rd is x0.
+    if (mem_wb_reg_.rd != 0)
+    {
+        uint64_t old_rd = registers_.ReadGpr(mem_wb_reg_.rd);
+        uint64_t new_rd = mem_wb_reg_.new_vl;
+
+        if (old_rd != new_rd)
+        {
+            current_delta_.register_changes.push_back(
+                {mem_wb_reg_.rd, 0, old_rd, new_rd});
+        }
+
+        registers_.WriteGpr(mem_wb_reg_.rd, new_rd);
+    }
+
+    return;
+}
 
     if (!mem_wb_reg_.reg_write)
     {

@@ -358,6 +358,9 @@ static const std::unordered_set<std::string> valid_instructions = {
 
     "csrrw", "csrrs", "csrrc", "csrrwi", "csrrsi", "csrrci",
 
+    // RVV
+    "vsetvli",
+
     "la", "nop", "li", "mv", "not", "neg", "negw", "sext.w", "seqz", "snez", "sltz", "sgtz", "beqz",
     "bnez", "blez", "bgez", "bltz", "bgtz", "bgt", "ble", "bgtu", "bleu", "j", "jr", "ret", "call",
     "tail", "fence", "fence_i",
@@ -820,6 +823,8 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"csrrwi", {SyntaxType::O_GPR_C_CSR_C_I}},
     {"csrrsi", {SyntaxType::O_GPR_C_CSR_C_I}},
     {"csrrci", {SyntaxType::O_GPR_C_CSR_C_I}},
+
+    {"vsetvli", {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL}},
 
     {"fence", {SyntaxType::O}},
     {"fence_i", {SyntaxType::O}},

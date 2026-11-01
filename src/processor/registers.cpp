@@ -26,6 +26,10 @@ void RegisterFile::Reset()
     for (auto &vreg : vpr_) vreg.fill(0);
     csr_.fill(0);
     csr_[0x002] = 0b000; // Default: RNE (IEEE 754)
+
+    csr_[0xC20] = 0;          // vl
+    csr_[0xC21] = 0;          // vtype
+    csr_[0xC22] = VLEN_BYTES; // vlenb = 16 bytes
     emit registerResetSignal();
 }
 
@@ -90,7 +94,42 @@ void RegisterFile::WriteCsr(size_t reg, uint64_t value)
     if (reg >= NUM_CSR)
         throw std::out_of_range("Invalid CSR index");
     csr_[reg] = value;
+    emit updateCsr(reg, value);
 }
+
+bool RegisterFile::CalculateVectorConfig(
+    uint64_t avl,
+    uint64_t vtypei,
+    uint64_t& new_vl,
+    uint64_t& new_vtype
+) const
+{
+    const uint64_t vlmul = vtypei & 0x7;
+    const uint64_t vsew = (vtypei >> 3) & 0x7;
+    const uint64_t reserved_bits = vtypei & 0x700;
+
+    // Support only LMUL=1.
+    const bool valid_lmul = (vlmul == 0);
+
+    // Support SEW=8, 16 and 32.
+    const bool valid_sew = (vsew <= 2);
+
+    if (reserved_bits != 0 || !valid_lmul || !valid_sew)
+    {
+        new_vl = 0;
+        new_vtype = (1ULL << 63); // vill = 1 for RV64
+        return false;
+    }
+
+    const uint64_t sew = 8ULL << vsew;
+    const uint64_t vlmax = VLEN_BITS / sew;
+
+    new_vtype = vtypei & 0xFF;
+    new_vl = (avl < vlmax) ? avl : vlmax;
+
+    return true;
+}
+
 
 std::vector<uint64_t> RegisterFile::GetGprValues() const
 {
@@ -169,12 +208,20 @@ const std::unordered_set<std::string> valid_vector_registers = {
     "v22",  "v23",  "v24",  "v25",  "v26",  "v27",  "v28",  "v29",  "v30",  "v31"
 };
 
-const std::unordered_set<std::string> valid_csr_registers = {"fflags", "frm", "fcsr"};
+const std::unordered_set<std::string> valid_csr_registers = {"fflags", "frm", "fcsr", "vstart", "vxsat", "vxrm", "vcsr","vl","vtype","vlenb"};
 
 const std::unordered_map<std::string, int> csr_to_address{
     {"fflags", 0x001},
     {"frm", 0x002},
     {"fcsr", 0x003},
+
+    {"vstart", 0x008},
+    {"vxsat", 0x009},
+    {"vxrm", 0x00A},
+    {"vcsr", 0x00F},
+    {"vl", 0xC20},
+    {"vtype", 0xC21},
+    {"vlenb", 0xC22}
 };
 
 const std::unordered_map<std::string, std::string> reg_alias_to_name = {
@@ -219,6 +266,14 @@ const std::unordered_map<std::string, std::string> reg_alias_to_name = {
     {"v30", "v30"},       {"v31", "v31"},
 
     {"fflags", "fflags"}, {"frm", "frm"},  {"fcsr", "fcsr"},
+
+    {"vstart", "vstart"},
+    {"vxsat", "vxsat"},
+    {"vxrm", "vxrm"},
+    {"vcsr", "vcsr"},
+    {"vl", "vl"},
+    {"vtype", "vtype"},
+    {"vlenb", "vlenb"},
 
 };
 
