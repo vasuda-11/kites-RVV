@@ -93,6 +93,14 @@ class RegisterFile : public QObject
 
     void WriteCsr(size_t reg, uint64_t value);
 
+    // Calculate vl and vtype for supported vsetvli configurations.
+    bool CalculateVectorConfig(
+    uint64_t avl,
+    uint64_t vtypei,
+    uint64_t& new_vl,
+    uint64_t& new_vtype
+    ) const;
+
     /**
      * @brief Retrieves the values of all General-Purpose Registers (GPR).
      * @return A vector containing the values of all GPRs.
@@ -114,6 +122,7 @@ class RegisterFile : public QObject
     void updateRegister(size_t regIndex, uint64_t value);
     void updateFRegister(size_t regIndex, uint64_t value);
     void updateVRegister(size_t regIndex, std::array<uint8_t,VLEN_BYTES> value);
+    void updateCsr(size_t csrAddress, uint64_t value);
     void registerResetSignal();
 };
 

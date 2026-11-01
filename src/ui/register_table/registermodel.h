@@ -3,7 +3,7 @@
 #include "processor/registers.h"
 #include <QAbstractTableModel>
 #include <memory>
-
+#include <array>
 namespace Kites
 {
 
@@ -34,6 +34,10 @@ class RegisterModel : public QAbstractTableModel
     void updateRegisterValue(size_t regIndex, uint64_t value);
     void registerResetSlot();
     void updateFRegisterValue(size_t regIndex, uint64_t value);
+    void updateVRegisterValue(
+        size_t regIndex,
+        std::array<uint8_t, 16> value);
+    void updateCsrValue(size_t csrAddress, uint64_t value);    
 };
 
 } // namespace Kites

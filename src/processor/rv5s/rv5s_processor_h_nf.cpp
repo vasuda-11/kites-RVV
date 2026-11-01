@@ -212,12 +212,35 @@ void RV5StageProcessorHNF::pipeline_fetch()
 void RV5StageProcessorHNF::pipeline_execute()
 {
     uint32_t cur_instruction = id_ex_reg_.instruction;
+    uint8_t opcode = cur_instruction & 0x7F;
+    uint8_t funct3 = (cur_instruction >> 12) & 0x7;
+
+    bool is_vsetvli = (opcode == 0x57) && (funct3 == 0x7);
     const bool is_f_instruction = instruction_set::isFInstruction(cur_instruction);
     const bool is_d_instruction = instruction_set::isDInstruction(cur_instruction);
 
     uint64_t alu_in1 = id_ex_reg_.reg1_data;
     uint64_t alu_in2 =
         id_ex_reg_.alu_src ? static_cast<uint64_t>(id_ex_reg_.imm) : id_ex_reg_.reg2_data;
+    uint64_t new_vl = 0;
+    uint64_t new_vtype = 0;
+
+    if (is_vsetvli)
+    {
+        uint8_t rs1 = (cur_instruction >> 15) & 0x1F;
+        uint8_t rd = (cur_instruction >> 7) & 0x1F;
+
+        uint64_t avl = id_ex_reg_.reg1_data;
+
+        if (rs1 == 0 && rd != 0)
+        {
+            avl = UINT64_MAX;
+        }
+
+        uint64_t vtypei = (cur_instruction >> 20) & 0x7FF;
+
+        registers_.CalculateVectorConfig(avl, vtypei, new_vl, new_vtype);
+    }    
 
     alu::AluOp alu_operation = control_unit_.GetAluSignal(cur_instruction, id_ex_reg_.alu_op > 0);
     uint64_t alu_result = 0;
@@ -246,6 +269,9 @@ void RV5StageProcessorHNF::pipeline_execute()
     ex_mem_reg_.prev_frd = ex_mem_reg_.frd;
     ex_mem_reg_.pc = id_ex_reg_.pc;
     ex_mem_reg_.instruction = id_ex_reg_.instruction;
+    ex_mem_reg_.is_vsetvli = is_vsetvli;
+    ex_mem_reg_.new_vl = new_vl;
+    ex_mem_reg_.new_vtype = new_vtype;
     ex_mem_reg_.alu_result = alu_result;
     ex_mem_reg_.f_alu_result = (is_f_instruction || is_d_instruction) ? alu_result : 0;
     ex_mem_reg_.rd = id_ex_reg_.rd;
@@ -264,7 +290,6 @@ void RV5StageProcessorHNF::pipeline_execute()
     ex_mem_reg_.branch_target_pc = 0;
 
     uint32_t instruction = id_ex_reg_.instruction;
-    uint8_t opcode = instruction & 0b1111111;
 
     if (id_ex_reg_.branch && opcode == 0b1100011)
     {
