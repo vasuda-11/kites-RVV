@@ -284,6 +284,10 @@ void RV5StageProcessorHF::pipeline_execute()
 
     bool is_f_instruction = instruction_set::isFInstruction(instruction);
     bool is_d_instruction = instruction_set::isDInstruction(instruction);
+        const bool is_vsetvli =
+        ((instruction & 0x7F) == 0x57) && (((instruction >> 12) & 0x7) == 0x7);
+    uint64_t new_vl = 0;
+    uint64_t new_vtype = 0;
 
     if (is_f_instruction)
     {
@@ -359,6 +363,17 @@ void RV5StageProcessorHF::pipeline_execute()
         {
             alu_result = static_cast<uint64_t>(id_ex_reg_.imm << 12);
         }
+        if (is_vsetvli)
+        {
+            const uint8_t rs1 = (instruction >> 15) & 0x1F;
+            const uint8_t rd = (instruction >> 7) & 0x1F;
+            uint64_t avl = alu_in1; // already forwarded value of rs1
+            if (rs1 == 0 && rd != 0)
+                avl = UINT64_MAX;
+            const uint64_t vtypei = (instruction >> 20) & 0x7FF;
+            registers_.CalculateVectorConfig(avl, vtypei, new_vl, new_vtype);
+            alu_result = new_vl; // so a following instruction can forward vl
+        }
 
         // Latch data for EX/MEM Register
 
@@ -384,6 +399,9 @@ void RV5StageProcessorHF::pipeline_execute()
     ex_mem_reg_.pc = id_ex_reg_.pc;
     ex_mem_reg_.instruction = id_ex_reg_.instruction;
     ex_mem_reg_.alu_result = alu_result;
+    ex_mem_reg_.is_vsetvli = is_vsetvli;
+    ex_mem_reg_.new_vl = new_vl;
+    ex_mem_reg_.new_vtype = new_vtype;
     ex_mem_reg_.f_alu_result = (is_f_instruction || is_d_instruction) ? alu_result : 0;
     ex_mem_reg_.rd = id_ex_reg_.rd;
     ex_mem_reg_.frd = id_ex_reg_.frd;
