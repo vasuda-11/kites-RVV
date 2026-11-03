@@ -215,6 +215,19 @@ void RV5StageProcessorNHNF::pipeline_execute()
     uint64_t alu_in1 = id_ex_reg_.reg1_data;
     uint64_t alu_in2 =
         id_ex_reg_.alu_src ? static_cast<uint64_t>(id_ex_reg_.imm) : id_ex_reg_.reg2_data;
+        const bool is_vsetvli = (opcode == 0x57) && (funct3 == 0x7);
+    uint64_t new_vl = 0;
+    uint64_t new_vtype = 0;
+    if (is_vsetvli)
+    {
+        const uint8_t rs1 = (instruction >> 15) & 0x1F;
+        const uint8_t rd = (instruction >> 7) & 0x1F;
+        uint64_t avl = alu_in1;
+        if (rs1 == 0 && rd != 0)
+            avl = UINT64_MAX;
+        const uint64_t vtypei = (instruction >> 20) & 0x7FF;
+        registers_.CalculateVectorConfig(avl, vtypei, new_vl, new_vtype);
+    }
 
     // Get the specific ALU operation
     alu::AluOp alu_operation =
@@ -250,6 +263,9 @@ void RV5StageProcessorNHNF::pipeline_execute()
     ex_mem_reg_.pc = id_ex_reg_.pc;
     ex_mem_reg_.instruction = id_ex_reg_.instruction;
     ex_mem_reg_.alu_result = alu_result;
+    ex_mem_reg_.is_vsetvli = is_vsetvli;
+    ex_mem_reg_.new_vl = new_vl;
+    ex_mem_reg_.new_vtype = new_vtype;
     ex_mem_reg_.f_alu_result = (is_f_instruction || is_d_instruction) ? alu_result : 0;
     ex_mem_reg_.rd = id_ex_reg_.rd;
     ex_mem_reg_.frd = id_ex_reg_.frd;

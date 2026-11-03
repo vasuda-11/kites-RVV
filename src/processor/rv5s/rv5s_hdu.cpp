@@ -38,6 +38,9 @@ int check_data_hazard(const IF_ID_Register &if_id_reg, const ID_EX_Register &id_
     // GPR Source Registers (rs1/rs2 fields)
     uint8_t if_id_rs1 = (instruction >> 15) & 0x1F;
     uint8_t if_id_rs2 = (instruction >> 20) & 0x1F;
+        // vsetvli has no rs2: bits 24:20 belong to vtypei.
+    if ((instruction & 0x7F) == 0x57 && ((instruction >> 12) & 0x7) == 0x7)
+        if_id_rs2 = 0;
 
     // FPR Source Registers (frs1/frs2/frs3 fields)
     // Note: F-type instructions reuse the rs1/rs2 bit-fields for frs1/frs2

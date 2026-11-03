@@ -836,7 +836,7 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"csrrsi", {SyntaxType::O_GPR_C_CSR_C_I}},
     {"csrrci", {SyntaxType::O_GPR_C_CSR_C_I}},
 
-    {"vsetvli", {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL}},
+    {"vsetvli", {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL, SyntaxType::O_GPR_C_GPR_C_VTYPEI}},
 
     {"fence", {SyntaxType::O}},
     {"fence_i", {SyntaxType::O}},
@@ -983,8 +983,6 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"fmv.d.x", {SyntaxType::O_FPR_C_GPR}}, // f[n][0:63] to x[m][0:63], 64-bit floating-point value
                                             // from an x (integer) register into an f
                                             // (floating-point) register without conversion
-    
-    {"vsetvli", {SyntaxType::O_GPR_C_GPR_C_VTYPEI}},
 };
 
 bool isValidInstruction(const std::string &instruction)
@@ -1230,6 +1228,7 @@ std::string getExpectedSyntaxes(const std::string &opcode)
         {SyntaxType::O_GPR_C_FPR_C_FPR, "<gp-reg>, <fp-reg>, <fp-reg>"},
         {SyntaxType::O_FPR_C_I_LP_GPR_RP, "<fp-reg>, <imm>(<gp-reg>)"},
         {SyntaxType::O_GPR_C_GPR_C_VTYPEI, "<gp-reg>, <gp-reg>, <vtypei>"},
+        {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL, "<gp-reg>, <gp-reg>, <sew>, <lmul>"},
     };
 
     std::string syntaxes;
