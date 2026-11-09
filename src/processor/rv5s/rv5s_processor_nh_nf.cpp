@@ -211,11 +211,26 @@ void RV5StageProcessorNHNF::pipeline_execute()
         return;
     }
 
+   
     // Select ALU inputs
-    uint64_t alu_in1 = id_ex_reg_.reg1_data;
-    uint64_t alu_in2 =
-        id_ex_reg_.alu_src ? static_cast<uint64_t>(id_ex_reg_.imm) : id_ex_reg_.reg2_data;
-        const bool is_vsetvli = (opcode == 0x57) && (funct3 == 0x7);
+
+uint64_t alu_in1 = id_ex_reg_.reg1_data;
+
+const bool is_vector_load =
+    (opcode == 0x07) && (funct3 == 0x06);
+
+const bool is_vector_store =
+    (opcode == 0x27) && (funct3 == 0x06);
+
+// Unit-stride vector memory instructions have zero offset.
+uint64_t alu_in2 =
+    (is_vector_load || is_vector_store)
+        ? 0
+        : (id_ex_reg_.alu_src
+               ? static_cast<uint64_t>(id_ex_reg_.imm)
+               : id_ex_reg_.reg2_data);
+
+const bool is_vsetvli = (opcode == 0x57) && (funct3 == 0x7);
     uint64_t new_vl = 0;
     uint64_t new_vtype = 0;
     if (is_vsetvli)

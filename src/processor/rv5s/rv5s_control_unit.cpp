@@ -77,29 +77,64 @@ void RV5SControlUnit::SetControlSignals(uint32_t instruction)
 
     case 0b1010111: // RVV Vector Instructions
     {
-    uint8_t funct3 = (instruction >> 12) & 0b111;
+        uint8_t funct3 = (instruction >> 12) & 0b111;
 
-    // vsetvli has funct3 = 111.
-    if (funct3 == 0b111)
-    {
-        reg_write_ = true;
+        // vsetvli
+        if (funct3 == 0b111)
+        {
+            reg_write_ = true;
+        }
+
+        break;
     }
-    break;
-    }    
 
     // F and D Extensions
-    case 0b0000111: // F-Type Load (FLW, FLD)
+   case 0b0000111: // FP loads and RVV vector loads
+    {
+    uint8_t funct3 = (instruction >> 12) & 0b111;
+
+    // RVV vle32.v uses funct3 = 110.
+    if (funct3 == 0b110)
+    {
+        alu_src_ = true;
+        mem_to_reg_ = true;
+        mem_read_ = true;
+        alu_op_ = 0;
+    }
+    else
+    {
+        // Existing FLW / FLD behavior
         alu_src_ = true;
         mem_to_reg_ = true;
         reg_write_ = true;
         mem_read_ = true;
-        alu_op_ = 0; // ALU performs ADD for address calculation
-        break;
-    case 0b0100111: // F-Type Store (FSW, FSD)
+        alu_op_ = 0;
+    }
+
+    break;
+    }
+   case 0b0100111: // FP stores (FSW, FSD) and RVV vector stores
+    {
+    uint8_t funct3 = (instruction >> 12) & 0b111;
+
+    // RVV vse32.v uses funct3 = 110.
+    if (funct3 == 0b110)
+    {
+        // Vector store
         alu_src_ = true;
         mem_write_ = true;
-        alu_op_ = 0; // ALU performs ADD for address calculation
-        break;
+        alu_op_ = 0;
+    }
+    else
+    {
+        // Existing FSW / FSD behavior
+        alu_src_ = true;
+        mem_write_ = true;
+        alu_op_ = 0;
+    }
+
+    break;
+    }  
     case 0b1010011: // F-Type R-type (FADD, FSUB, etc.)
         reg_write_ = true;
         alu_op_ = 3; // ALUOp code '3' for FP R-type decode

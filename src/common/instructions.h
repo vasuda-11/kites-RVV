@@ -188,7 +188,9 @@ enum class Instruction
     kfcvt_d_lu,
     kfmv_d_x,
 
-    kvsetvli
+    kvsetvli,
+    kvle32_v,
+    kvse32_v
 };
 
 // TODO: use enum class for instruction encoding
@@ -463,6 +465,8 @@ enum class SyntaxType
                          ///< floating-point-register
     O_FPR_C_I_LP_GPR_RP, ///< Opcode floating-point-register , immediate , lparen ( general-register
                          ///< ) rparen
+
+    O_VEC_C_LP_GPR_RP, ///< Opcode vector-register, (general-register)
 };
 
 extern std::unordered_map<std::string, RTypeInstructionEncoding> R_type_instruction_encoding_map;

@@ -350,7 +350,9 @@ std::unordered_map<std::string, Instruction> instruction_string_map = {
     {"fld", Instruction::kfld},
     {"fsd", Instruction::kfsd},
 
-    {"vsetvli", Instruction::kvsetvli}
+    {"vsetvli", Instruction::kvsetvli},
+    {"vle32.v", Instruction::kvle32_v},
+    {"vse32.v", Instruction::kvse32_v}
 };
 
 static const std::unordered_set<std::string> valid_instructions = {
@@ -362,7 +364,7 @@ static const std::unordered_set<std::string> valid_instructions = {
     "csrrw", "csrrs", "csrrc", "csrrwi", "csrrsi", "csrrci",
 
     // RVV
-    "vsetvli",
+    "vsetvli", "vle32.v", "vse32.v",
 
     "la", "nop", "li", "mv", "not", "neg", "negw", "sext.w", "seqz", "snez", "sltz", "sgtz", "beqz",
     "bnez", "blez", "bgez", "bltz", "bgtz", "bgt", "ble", "bgtu", "bleu", "j", "jr", "ret", "call",
@@ -383,8 +385,9 @@ static const std::unordered_set<std::string> valid_instructions = {
     "fcvt.d.s", "feq.d", "flt.d", "fle.d", "fclass.d", "fcvt.w.d", "fcvt.wu.d", "fcvt.d.w",
     "fcvt.d.wu", "fcvt.l.d", "fcvt.lu.d", "fmv.x.d", "fcvt.d.l", "fcvt.d.lu", "fmv.d.x",
 
-    //Vtype
-    "vsetvli"
+
+
+
 
 };
 
@@ -837,6 +840,8 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"csrrci", {SyntaxType::O_GPR_C_CSR_C_I}},
 
     {"vsetvli", {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL, SyntaxType::O_GPR_C_GPR_C_VTYPEI}},
+    {"vle32.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
+    {"vse32.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
 
     {"fence", {SyntaxType::O}},
     {"fence_i", {SyntaxType::O}},

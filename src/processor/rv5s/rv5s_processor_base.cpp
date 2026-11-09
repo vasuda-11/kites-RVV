@@ -2,6 +2,7 @@
 #include "common/instructions.h"
 #include "processor/rv5s/rv5s_processor_base.h"
 #include <thread>
+#include <algorithm>
 
 namespace Kites
 {
@@ -412,6 +413,11 @@ void RV5StageVM_Base::fetch_and_advance_pc(bool stalled)
 void RV5StageVM_Base::pipeline_memory()
 {
 
+
+    qDebug() << "MEM:"
+         << "instr =" << Qt::hex << ex_mem_reg_.instruction
+         << "mem_write =" << ex_mem_reg_.mem_write
+         << "alu =" << ex_mem_reg_.alu_result;
     // --- B-Type Conditional Branch Resolution (3-Cycle Penalty) ---
     if (ex_mem_reg_.branch_taken && (ex_mem_reg_.instruction & 0b1111111) == 0b1100011)
     {
@@ -447,6 +453,17 @@ void RV5StageVM_Base::pipeline_memory()
     mem_wb_reg_.is_vsetvli = ex_mem_reg_.is_vsetvli;
     mem_wb_reg_.new_vl = ex_mem_reg_.new_vl;
     mem_wb_reg_.new_vtype = ex_mem_reg_.new_vtype;
+   // Pass vector-load information to Writeback
+
+    uint8_t opcode = ex_mem_reg_.instruction & 0b1111111;
+    uint8_t funct3 = (ex_mem_reg_.instruction >> 12) & 0b111;
+
+    mem_wb_reg_.is_vector_load =
+        (opcode == 0b0000111 && funct3 == 0b110);
+
+    mem_wb_reg_.vrd = (ex_mem_reg_.instruction >> 7) & 0b11111;
+
+    mem_wb_reg_.vector_memory_data.fill(0);
     // Latch FPR fields from EX/MEM
     mem_wb_reg_.frd          = ex_mem_reg_.frd;
     mem_wb_reg_.f_alu_result = ex_mem_reg_.f_alu_result;
@@ -460,7 +477,39 @@ void RV5StageVM_Base::pipeline_memory()
     {
         // Load instruction: Result available at end of this stage (Load-Use still needs 1 NOP
         // stall)
-        if (is_F_Instruction)
+
+        if (mem_wb_reg_.is_vector_load)
+    {
+        // RVV vle32.v: unit-stride load, SEW=32, LMUL=1.
+        // VLEN=128 bits gives four 32-bit lanes.
+
+       
+
+        uint64_t vl = registers_.ReadCsr(0xC20);
+
+        // This implementation supports four 32-bit lanes.
+        vl = std::min<uint64_t>(vl, 4);
+
+        // Preserve inactive lanes from the destination vector register.
+        mem_wb_reg_.vector_memory_data =
+            registers_.ReadVpr(mem_wb_reg_.vrd);
+
+        for (uint64_t i = 0; i < vl; ++i)
+        {
+            uint32_t word = memory_controller_.readWord(
+                ex_mem_reg_.alu_result + i * 4);
+
+             
+
+            // Store each loaded word in little-endian byte order.
+            for (uint32_t byte = 0; byte < 4; ++byte)
+            {
+                mem_wb_reg_.vector_memory_data[i * 4 + byte] =
+                    static_cast<uint8_t>((word >> (byte * 8)) & 0xFF);
+            }
+        }
+    }
+        else if (is_F_Instruction)
         { // FLW
 
             mem_wb_reg_.memory_data =
@@ -533,7 +582,57 @@ void RV5StageVM_Base::pipeline_memory()
             return bytes;
         };
 
-        if (is_F_Instruction)
+
+        // RVV vse32.v: unit-stride vector store.
+        uint8_t opcode = ex_mem_reg_.instruction & 0b1111111;
+        uint8_t funct3 = (ex_mem_reg_.instruction >> 12) & 0b111;
+
+        bool is_vector_store =
+            (opcode == 0b0100111 && funct3 == 0b110);
+
+        if (is_vector_store)
+        {
+            // vs3 is encoded in instruction bits [11:7].
+            uint8_t vs3 = (ex_mem_reg_.instruction >> 7) & 0b11111;
+
+            // vl is the number of active 32-bit lanes.
+            uint64_t vl = registers_.ReadCsr(0xC20);
+            vl = std::min<uint64_t>(vl, 4);
+
+            auto vector_data = registers_.ReadVpr(vs3);
+
+            for (uint64_t i = 0; i < vl; ++i)
+            {
+                uint64_t address = ex_mem_reg_.alu_result + i * 4;
+
+                // Capture old memory contents for Undo.
+                auto old_bytes_vec = read_bytes(address, 4);
+
+                // Assemble one 32-bit little-endian word.
+                uint32_t word = 0;
+
+                for (uint32_t byte = 0; byte < 4; ++byte)
+                {
+                    word |= static_cast<uint32_t>(
+                        vector_data[i * 4 + byte]) << (byte * 8);
+                }
+
+                
+
+                memory_controller_.writeWord(address, word);
+
+                // Capture new memory contents for Redo.
+                auto new_bytes_vec = read_bytes(address, 4);
+
+                if (old_bytes_vec != new_bytes_vec)
+                {
+                    current_delta_.memory_changes.push_back(
+                        {address, old_bytes_vec, new_bytes_vec});
+                }
+            }
+        }
+        else if (is_F_Instruction)
+
         { // FSW
             auto old_bytes_vec = read_bytes(ex_mem_reg_.alu_result, 4);
             memory_controller_.writeWord(ex_mem_reg_.alu_result,
@@ -609,6 +708,26 @@ if (mem_wb_reg_.is_vsetvli)
 
         registers_.WriteGpr(mem_wb_reg_.rd, new_rd);
     }
+
+    return;
+}
+
+// Special writeback for RVV vector loads.
+if (mem_wb_reg_.is_vector_load)
+{
+    auto old_value = registers_.ReadVpr(mem_wb_reg_.vrd);
+    auto new_value = mem_wb_reg_.vector_memory_data;
+
+    // Record the VPR change for Undo/Redo.
+    if (old_value != new_value)
+    {
+        current_delta_.vector_register_changes.push_back(
+            {mem_wb_reg_.vrd, old_value, new_value});
+    }
+
+   
+
+    registers_.WriteVpr(mem_wb_reg_.vrd, new_value);
 
     return;
 }
@@ -900,6 +1019,13 @@ void RV5StageVM_Base::Undo()
         default:
             break;
         }
+    }
+
+    for (auto it = last.vector_register_changes.rbegin();
+         it != last.vector_register_changes.rend(); ++it)
+    {
+        const auto &change = *it;
+        registers_.WriteVpr(change.reg_index, change.old_value);
     }
 
     for (auto it = last.memory_changes.rbegin(); it != last.memory_changes.rend(); ++it)
