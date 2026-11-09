@@ -163,24 +163,53 @@ int32_t ProcessorBase::ImmGenerator(uint32_t instruction)
 
     switch (opcode)
     {
-    /*** I-TYPE (Load, alu Immediate, JALR, FPU Loads) ***/
-    case 0b0010011: // alu Immediate (ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI)
-    case 0b0000011: // Load (LB, LH, LW, LD, LBU, LHU, LWU)
+        /*** I-TYPE (Load, alu Immediate, JALR, FPU Loads) ***/
+    case 0b0010011: // ALU Immediate
+    case 0b0000011: // Integer Load
     case 0b1100111: // JALR
     case 0b1010111: // V-type (vsetvli)
-    imm = (instruction >> 20) & 0x7FF;
-    break;
+        imm = (instruction >> 20) & 0x7FF;
+        break;
+
     case 0b0001111: // FENCE
-    case 0b0000111: // FLW, FLD (Floating-point load)
         imm = (instruction >> 20) & 0xFFF;
         imm = sign_extend(imm, 12);
         break;
 
-    /*** S-TYPE (Store, Floating-Point Store) ***/
-    case 0b0100011: // Store (SB, SH, SW, SD)
-    case 0b0100111: // FSW, FSD (Floating-point store)
-        imm = ((instruction >> 7) & 0x1F) | ((instruction >> 25) & 0x7F) << 5;
+    case 0b0000111: // Floating-point load or vector load
+        if (((instruction >> 12) & 0x7) == 0b110)
+        {
+            // RVV vector load: no immediate offset
+            imm = 0;
+        }
+        else
+        {
+            // Floating-point load: signed 12-bit offset
+            imm = (instruction >> 20) & 0xFFF;
+            imm = sign_extend(imm, 12);
+        }
+        break;
+
+    /*** S-TYPE (Store, Floating-Point Store, Vector Store) ***/
+    case 0b0100011: // Integer Store
+        imm = ((instruction >> 7) & 0x1F)
+            | (((instruction >> 25) & 0x7F) << 5);
         imm = sign_extend(imm, 12);
+        break;
+
+    case 0b0100111: // Floating-point store or vector store
+        if (((instruction >> 12) & 0x7) == 0b110)
+        {
+            // RVV vector store: no immediate offset
+            imm = 0;
+        }
+        else
+        {
+            // Floating-point store: signed 12-bit offset
+            imm = ((instruction >> 7) & 0x1F)
+                | (((instruction >> 25) & 0x7F) << 5);
+            imm = sign_extend(imm, 12);
+        }
         break;
 
     /*** SB-TYPE (branch_ Instructions) ***/

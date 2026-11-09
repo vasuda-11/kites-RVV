@@ -282,6 +282,27 @@ uint32_t generateVsetvliMachineCode(const ICUnit &block)
     return machineCode;
 }
 
+
+uint32_t generateVectorMemoryMachineCode(const ICUnit &block)
+{
+    const uint32_t vectorReg = extractRegisterIndex(block.getRd());
+    const uint32_t rs1 = extractRegisterIndex(block.getRs1());
+
+    const bool isLoad = block.getOpcode() == "vle32.v";
+
+    uint32_t machineCode = 0;
+
+    machineCode |= (1u << 25);        // vm = 1 (unmasked)
+    machineCode |= (rs1 << 15);       // rs1: base address register
+    machineCode |= (0b110u << 12);    // funct3: EEW = 32 bits
+    machineCode |= (vectorReg << 7);  // vd/vs3: vector register
+
+    machineCode |= (isLoad ? 0x07u : 0x27u);
+
+    return machineCode;
+}
+
+
 uint32_t generateFDRTypeMachineCode(const ICUnit &block)
 {
     const auto &encoding =
@@ -456,6 +477,10 @@ generateMachineCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCode
         else if (block.getOpcode() == "vsetvli")
         {
             code = generateVsetvliMachineCode(block);
+        }
+        else if (block.getOpcode() == "vle32.v" || block.getOpcode() == "vse32.v")
+        {
+            code = generateVectorMemoryMachineCode(block);
         }
         else if (instruction_set::isValidFDRTypeInstruction(block.getOpcode()))
         {

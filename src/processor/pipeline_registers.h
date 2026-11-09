@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include "processor/processor_constants.h"
 namespace Kites
 {
@@ -172,6 +173,11 @@ struct MEM_WB_Register
     uint64_t new_vl {0};
     uint64_t new_vtype {0}; 
 
+    // --- Vector load result passed to Writeback ---
+    bool is_vector_load {false};
+    uint8_t vrd {0};
+    std::array<uint8_t, 16> vector_memory_data {};
+
     uint64_t prev_memory_data {0};  // Previous Memory data (for forwarding)
     uint8_t  prev_rd          {0};  // Previous GPR Destination register index
     uint64_t prev_alu_result  {0};  // Previous ALU result
@@ -222,6 +228,10 @@ struct MEM_WB_Register
         is_vsetvli = false;
         new_vl = 0;
         new_vtype = 0;
+
+        is_vector_load = false;
+        vrd = 0;
+        vector_memory_data.fill(0);
     }
 };
 }// namespace Kites

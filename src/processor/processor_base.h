@@ -30,6 +30,7 @@
 #include <stack>
 #include <string>
 #include <vector>
+#include <array>
 
 namespace Kites
 {
@@ -60,6 +61,13 @@ struct MemoryChange
     std::vector<uint8_t> new_bytes_vec;
 };
 
+struct VectorRegisterChange
+{
+    unsigned int reg_index;
+    std::array<uint8_t, 16> old_value;
+    std::array<uint8_t, 16> new_value;
+};
+
 struct StepDelta
 {
     uint64_t old_pc{};
@@ -73,6 +81,7 @@ struct StepDelta
     unsigned int old_branch_mispredictions{};
     unsigned int new_branch_mispredictions{};
     std::vector<RegisterChange> register_changes{};
+    std::vector<VectorRegisterChange> vector_register_changes{};
     std::vector<MemoryChange> memory_changes{};
 };
 

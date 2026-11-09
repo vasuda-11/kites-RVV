@@ -357,6 +357,12 @@ void RV5StageProcessorHF::pipeline_execute()
         // --- EXECUTION ---
         alu::AluOp alu_operation = control_unit_.GetAluSignal(instruction, id_ex_reg_.alu_op > 0);
         std::tie(alu_result, overflow) = alu::Alu::execute(alu_operation, alu_in1, alu_in2);
+
+        if ((instruction & 0x7F) == 0x07 &&
+    ((instruction >> 12) & 0x7) == 0x6)
+{
+   
+}
         // temporary fix for lui instruction
 
         if ((id_ex_reg_.instruction & 0b1111111) == 0b0110111) // lui
