@@ -283,24 +283,50 @@ uint32_t generateVsetvliMachineCode(const ICUnit &block)
 }
 
 
+
 uint32_t generateVectorMemoryMachineCode(const ICUnit &block)
 {
+    const std::string opcode = block.getOpcode();
+
     const uint32_t vectorReg = extractRegisterIndex(block.getRd());
     const uint32_t rs1 = extractRegisterIndex(block.getRs1());
 
-    const bool isLoad = block.getOpcode() == "vle32.v";
+    const bool isLoad =
+        opcode == "vle8.v" ||
+        opcode == "vle16.v" ||
+        opcode == "vle32.v";
+
+    uint32_t funct3;
+
+    if (opcode == "vle8.v" || opcode == "vse8.v")
+    {
+        funct3 = 0b000;
+    }
+    else if (opcode == "vle16.v" || opcode == "vse16.v")
+    {
+        funct3 = 0b101;
+    }
+    else if (opcode == "vle32.v" || opcode == "vse32.v")
+    {
+        funct3 = 0b110;
+    }
+    else
+    {
+        throw std::runtime_error(
+            "Unsupported vector memory instruction: " + opcode);
+    }
 
     uint32_t machineCode = 0;
 
     machineCode |= (1u << 25);        // vm = 1 (unmasked)
-    machineCode |= (rs1 << 15);       // rs1: base address register
-    machineCode |= (0b110u << 12);    // funct3: EEW = 32 bits
-    machineCode |= (vectorReg << 7);  // vd/vs3: vector register
-
+    machineCode |= (rs1 << 15);       // Base address register
+    machineCode |= (funct3 << 12);    // EEW
+    machineCode |= (vectorReg << 7);  // vd/vs3
     machineCode |= (isLoad ? 0x07u : 0x27u);
 
     return machineCode;
 }
+
 
 
 uint32_t generateFDRTypeMachineCode(const ICUnit &block)
@@ -478,10 +504,11 @@ generateMachineCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCode
         {
             code = generateVsetvliMachineCode(block);
         }
-        else if (block.getOpcode() == "vle32.v" || block.getOpcode() == "vse32.v")
+        else if (block.getOpcode() == "vle8.v"  ||block.getOpcode() == "vle16.v" ||block.getOpcode() == "vle32.v" ||block.getOpcode() == "vse8.v"  ||block.getOpcode() == "vse16.v" ||block.getOpcode() == "vse32.v")
         {
             code = generateVectorMemoryMachineCode(block);
         }
+
         else if (instruction_set::isValidFDRTypeInstruction(block.getOpcode()))
         {
             code = generateFDRTypeMachineCode(block);

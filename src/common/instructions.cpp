@@ -187,6 +187,8 @@ std::unordered_map<Instruction, InstructionEncoding> instruction_encoding_map = 
     {Instruction::kfnmadd_d, {0b1001111, 0b01, -1, -1, -1, -1}},
 
     {Instruction::kvsetvli, {0b1010111, -1, 0b111, -1, -1, -1}},
+    {Instruction::kvle32_v,{0b0000111,-1,0b110,-1,-1,-1}},
+    {Instruction::kvse32_v,{0b0100111,-1,0b110,-1,-1,-1}}
 
 };
 
@@ -351,7 +353,13 @@ std::unordered_map<std::string, Instruction> instruction_string_map = {
     {"fsd", Instruction::kfsd},
 
     {"vsetvli", Instruction::kvsetvli},
+
+    {"vle8.v", Instruction::kvle8_v},
+    {"vle16.v", Instruction::kvle16_v},
     {"vle32.v", Instruction::kvle32_v},
+
+    {"vse8.v", Instruction::kvse8_v},
+    {"vse16.v", Instruction::kvse16_v},
     {"vse32.v", Instruction::kvse32_v}
 };
 
@@ -364,7 +372,9 @@ static const std::unordered_set<std::string> valid_instructions = {
     "csrrw", "csrrs", "csrrc", "csrrwi", "csrrsi", "csrrci",
 
     // RVV
-    "vsetvli", "vle32.v", "vse32.v",
+    "vsetvli",
+    "vle8.v", "vle16.v", "vle32.v",
+    "vse8.v", "vse16.v", "vse32.v",
 
     "la", "nop", "li", "mv", "not", "neg", "negw", "sext.w", "seqz", "snez", "sltz", "sgtz", "beqz",
     "bnez", "blez", "bgez", "bltz", "bgtz", "bgt", "ble", "bgtu", "bleu", "j", "jr", "ret", "call",
@@ -840,7 +850,12 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"csrrci", {SyntaxType::O_GPR_C_CSR_C_I}},
 
     {"vsetvli", {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL, SyntaxType::O_GPR_C_GPR_C_VTYPEI}},
+    {"vle8.v",  {SyntaxType::O_VEC_C_LP_GPR_RP}},
+    {"vle16.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vle32.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
+
+    {"vse8.v",  {SyntaxType::O_VEC_C_LP_GPR_RP}},
+    {"vse16.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vse32.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
 
     {"fence", {SyntaxType::O}},

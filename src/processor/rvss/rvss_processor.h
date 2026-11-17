@@ -34,6 +34,10 @@ class RVSSProcessor : public ProcessorBase
     // intermediate variables
     int64_t execution_result_{};
     int64_t memory_result_{};
+    // vsetvli results: computed in Execute(), committed in WriteBack()
+    bool is_vsetvli_ = false;
+    uint64_t vsetvli_vl_ = 0;
+    uint64_t vsetvli_vtype_ = 0;
     // int64_t memory_address_{};
     // int64_t memory_data_{};
     uint64_t return_address_{};

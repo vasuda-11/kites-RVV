@@ -351,7 +351,25 @@ void RV5StageProcessorHF::pipeline_execute()
         // Re-apply immediate value check (must happen AFTER forwarding application)
         if (id_ex_reg_.alu_src)
         {
-            alu_in2 = static_cast<uint64_t>(id_ex_reg_.imm);
+            uint8_t opcode = instruction & 0x7F;
+            uint8_t funct3 = (instruction >> 12) & 0x7;
+
+            bool is_vector_memory =
+                ((opcode == 0x07) || (opcode == 0x27)) &&
+                (funct3 == 0b000 ||
+                 funct3 == 0b101 ||
+                 funct3 == 0b110);
+
+            if (is_vector_memory)
+            {
+                // RVV unit-stride load/store address = rs1.
+                alu_in2 = 0;
+            }
+            else
+            {
+                // Preserve normal scalar and floating-point offsets.
+                alu_in2 = static_cast<uint64_t>(id_ex_reg_.imm);
+            }
         }
 
         // --- EXECUTION ---

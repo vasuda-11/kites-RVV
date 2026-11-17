@@ -189,7 +189,13 @@ enum class Instruction
     kfmv_d_x,
 
     kvsetvli,
+
+    kvle8_v,
+    kvle16_v,
     kvle32_v,
+
+    kvse8_v,
+    kvse16_v,
     kvse32_v
 };
 

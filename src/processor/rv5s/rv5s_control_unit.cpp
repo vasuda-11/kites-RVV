@@ -93,12 +93,15 @@ void RV5SControlUnit::SetControlSignals(uint32_t instruction)
     {
     uint8_t funct3 = (instruction >> 12) & 0b111;
 
-    // RVV vle32.v uses funct3 = 110.
-    if (funct3 == 0b110)
+    // RVV vector loads: vle8.v, vle16.v, vle32.v
+    if (funct3 == 0b000 ||
+        funct3 == 0b101 ||
+        funct3 == 0b110)
     {
         alu_src_ = true;
         mem_to_reg_ = true;
         mem_read_ = true;
+        reg_write_ = false;
         alu_op_ = 0;
     }
     else
