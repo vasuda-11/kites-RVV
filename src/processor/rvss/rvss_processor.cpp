@@ -186,6 +186,20 @@ void RVSSProcessor::Execute()
     uint8_t opcode = current_instruction_ & 0b1111111;
     uint8_t funct3 = (current_instruction_ >> 12) & 0b111;
 
+    is_vsetvli_ = (opcode == 0b1010111) && (funct3 == 0b111);
+    if (is_vsetvli_)
+    {
+        const uint8_t vs_rs1 = (current_instruction_ >> 15) & 0b11111;
+        const uint8_t vs_rd = (current_instruction_ >> 7) & 0b11111;
+        uint64_t avl = registers_.ReadGpr(vs_rs1);
+        if (vs_rs1 == 0 && vs_rd != 0)
+            avl = UINT64_MAX;
+        const uint64_t vtypei = (current_instruction_ >> 20) & 0x7FF;
+        registers_.CalculateVectorConfig(avl, vtypei, vsetvli_vl_, vsetvli_vtype_);
+        execution_result_ = static_cast<int64_t>(vsetvli_vl_);
+        return;
+    }
+
     if (opcode == 0b1110011 && funct3 == 0b000)
     {
         HandleSyscall();
@@ -832,6 +846,28 @@ void RVSSProcessor::WriteBack()
     uint8_t opcode = current_instruction_ & 0b1111111;
     uint8_t funct3 = (current_instruction_ >> 12) & 0b111;
     uint8_t rd = (current_instruction_ >> 7) & 0b11111;
+    if (is_vsetvli_)
+    {
+        // Commit vl and vtype CSRs (recorded for undo/redo)
+        const uint64_t old_vl = registers_.ReadCsr(0xC20);
+        if (old_vl != vsetvli_vl_)
+            current_delta_.register_changes.push_back({0xC20, 1, old_vl, vsetvli_vl_});
+        registers_.WriteCsr(0xC20, vsetvli_vl_);
+
+        const uint64_t old_vtype = registers_.ReadCsr(0xC21);
+        if (old_vtype != vsetvli_vtype_)
+            current_delta_.register_changes.push_back({0xC21, 1, old_vtype, vsetvli_vtype_});
+        registers_.WriteCsr(0xC21, vsetvli_vtype_);
+
+        if (rd != 0)
+        {
+            const uint64_t old_rd = registers_.ReadGpr(rd);
+            if (old_rd != vsetvli_vl_)
+                current_delta_.register_changes.push_back({rd, 0, old_rd, vsetvli_vl_});
+            registers_.WriteGpr(rd, vsetvli_vl_);
+        }
+        return;
+    }
     int32_t imm = ImmGenerator(current_instruction_);
 
     if (opcode == 0b1110011 && funct3 == 0b000)

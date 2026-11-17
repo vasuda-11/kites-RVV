@@ -459,7 +459,7 @@ void RV5StageVM_Base::pipeline_memory()
     uint8_t funct3 = (ex_mem_reg_.instruction >> 12) & 0b111;
 
     mem_wb_reg_.is_vector_load =
-        (opcode == 0b0000111 && funct3 == 0b110);
+    (opcode == 0b0000111 &&(funct3 == 0b000 ||funct3 == 0b101 ||funct3 == 0b110));
 
     mem_wb_reg_.vrd = (ex_mem_reg_.instruction >> 7) & 0b11111;
 
@@ -480,34 +480,71 @@ void RV5StageVM_Base::pipeline_memory()
 
         if (mem_wb_reg_.is_vector_load)
     {
-        // RVV vle32.v: unit-stride load, SEW=32, LMUL=1.
-        // VLEN=128 bits gives four 32-bit lanes.
+        // RVV unit-stride vector load.
+            // VLEN = 128 bits = 16 bytes.
 
-       
+            uint8_t funct3 =
+                (mem_wb_reg_.instruction >> 12) & 0b111;
 
-        uint64_t vl = registers_.ReadCsr(0xC20);
+            uint32_t element_size;
 
-        // This implementation supports four 32-bit lanes.
-        vl = std::min<uint64_t>(vl, 4);
-
-        // Preserve inactive lanes from the destination vector register.
-        mem_wb_reg_.vector_memory_data =
-            registers_.ReadVpr(mem_wb_reg_.vrd);
-
-        for (uint64_t i = 0; i < vl; ++i)
-        {
-            uint32_t word = memory_controller_.readWord(
-                ex_mem_reg_.alu_result + i * 4);
-
-             
-
-            // Store each loaded word in little-endian byte order.
-            for (uint32_t byte = 0; byte < 4; ++byte)
+            if (funct3 == 0b000)
             {
-                mem_wb_reg_.vector_memory_data[i * 4 + byte] =
-                    static_cast<uint8_t>((word >> (byte * 8)) & 0xFF);
+                element_size = 1;  // EEW = 8
             }
-        }
+            else if (funct3 == 0b101)
+            {
+                element_size = 2;  // EEW = 16
+            }
+            else if (funct3 == 0b110)
+            {
+                element_size = 4;  // EEW = 32
+            }
+            else
+            {
+                qDebug() << "Unsupported vector load funct3:" << funct3;
+                return;
+            }
+
+            uint64_t vl = registers_.ReadCsr(0xC20);
+
+            uint64_t max_elements = 16 / element_size;
+            vl = std::min<uint64_t>(vl, max_elements);
+
+            // Preserve inactive vector lanes.
+            mem_wb_reg_.vector_memory_data =
+                registers_.ReadVpr(mem_wb_reg_.vrd);
+
+            for (uint64_t i = 0; i < vl; ++i)
+            {
+                uint64_t address =
+                    ex_mem_reg_.alu_result + i * element_size;
+
+                uint32_t value = 0;
+
+                if (element_size == 1)
+                {
+                    value = memory_controller_.readByte(address);
+                }
+                else if (element_size == 2)
+                {
+                    value = memory_controller_.readHalfWord(address);
+                }
+                else
+                {
+                    value = memory_controller_.readWord(address);
+                }
+
+                // Write the element in little-endian byte order.
+                for (uint32_t byte = 0; byte < element_size; ++byte)
+                {
+                    mem_wb_reg_.vector_memory_data[
+                        i * element_size + byte
+                    ] = static_cast<uint8_t>(
+                        (value >> (byte * 8)) & 0xFF
+                    );
+                }
+            }
     }
         else if (is_F_Instruction)
         { // FLW
@@ -583,46 +620,80 @@ void RV5StageVM_Base::pipeline_memory()
         };
 
 
-        // RVV vse32.v: unit-stride vector store.
-        uint8_t opcode = ex_mem_reg_.instruction & 0b1111111;
-        uint8_t funct3 = (ex_mem_reg_.instruction >> 12) & 0b111;
+       
+            
+        // RVV unit-stride vector stores: vse8.v, vse16.v, vse32.v
+        uint8_t opcode = ex_mem_reg_.instruction & 0x7F;
+        uint8_t funct3 = (ex_mem_reg_.instruction >> 12) & 0x7;
 
         bool is_vector_store =
-            (opcode == 0b0100111 && funct3 == 0b110);
+            (opcode == 0x27) &&
+            (funct3 == 0b000 ||
+             funct3 == 0b101 ||
+             funct3 == 0b110);
 
         if (is_vector_store)
         {
             // vs3 is encoded in instruction bits [11:7].
-            uint8_t vs3 = (ex_mem_reg_.instruction >> 7) & 0b11111;
+            uint8_t vs3 = (ex_mem_reg_.instruction >> 7) & 0x1F;
 
-            // vl is the number of active 32-bit lanes.
+            // Determine element width from funct3.
+            uint64_t element_size;
+
+            if (funct3 == 0b000)
+                element_size = 1;  // e8
+            else if (funct3 == 0b101)
+                element_size = 2;  // e16
+            else
+                element_size = 4;  // e32
+
+            // Read active vector length.
             uint64_t vl = registers_.ReadCsr(0xC20);
-            vl = std::min<uint64_t>(vl, 4);
+
+            // VLEN = 128 bits = 16 bytes.
+            vl = std::min<uint64_t>(vl, 16 / element_size);
 
             auto vector_data = registers_.ReadVpr(vs3);
 
             for (uint64_t i = 0; i < vl; ++i)
             {
-                uint64_t address = ex_mem_reg_.alu_result + i * 4;
+                uint64_t address =
+                    ex_mem_reg_.alu_result + i * element_size;
 
                 // Capture old memory contents for Undo.
-                auto old_bytes_vec = read_bytes(address, 4);
+                auto old_bytes_vec =
+                    read_bytes(address, element_size);
 
-                // Assemble one 32-bit little-endian word.
-                uint32_t word = 0;
+                // Assemble the element in little-endian order.
+                uint32_t value = 0;
 
-                for (uint32_t byte = 0; byte < 4; ++byte)
+                for (uint64_t byte = 0; byte < element_size; ++byte)
                 {
-                    word |= static_cast<uint32_t>(
-                        vector_data[i * 4 + byte]) << (byte * 8);
+                    value |= static_cast<uint32_t>(
+                        vector_data[i * element_size + byte])
+                        << (byte * 8);
                 }
 
-                
-
-                memory_controller_.writeWord(address, word);
+                // Write using the correct element width.
+                if (element_size == 1)
+                {
+                    memory_controller_.writeByte(
+                        address, static_cast<uint8_t>(value));
+                }
+                else if (element_size == 2)
+                {
+                    memory_controller_.writeHalfWord(
+                        address, static_cast<uint16_t>(value));
+                }
+                else
+                {
+                    memory_controller_.writeWord(
+                        address, value);
+                }
 
                 // Capture new memory contents for Redo.
-                auto new_bytes_vec = read_bytes(address, 4);
+                auto new_bytes_vec =
+                    read_bytes(address, element_size);
 
                 if (old_bytes_vec != new_bytes_vec)
                 {
@@ -631,6 +702,7 @@ void RV5StageVM_Base::pipeline_memory()
                 }
             }
         }
+
         else if (is_F_Instruction)
 
         { // FSW
