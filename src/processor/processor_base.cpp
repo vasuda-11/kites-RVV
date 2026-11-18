@@ -176,19 +176,21 @@ int32_t ProcessorBase::ImmGenerator(uint32_t instruction)
         imm = sign_extend(imm, 12);
         break;
 
-    case 0b0000111: // Floating-point load or vector load
-        if (((instruction >> 12) & 0x7) == 0b110)
-        {
-            // RVV vector load: no immediate offset
-            imm = 0;
-        }
-        else
-        {
-            // Floating-point load: signed 12-bit offset
-            imm = (instruction >> 20) & 0xFFF;
-            imm = sign_extend(imm, 12);
-        }
-        break;
+   case 0b0000111: // Floating-point load or vector load
+    if (((instruction >> 12) & 0x7) == 0b000 ||
+        ((instruction >> 12) & 0x7) == 0b101 ||
+        ((instruction >> 12) & 0x7) == 0b110)
+    {
+        // RVV vector load: no immediate offset
+        imm = 0;
+    }
+    else
+    {
+        // Floating-point load: signed 12-bit offset
+        imm = (instruction >> 20) & 0xFFF;
+        imm = sign_extend(imm, 12);
+    }
+    break;
 
     /*** S-TYPE (Store, Floating-Point Store, Vector Store) ***/
     case 0b0100011: // Integer Store
@@ -198,19 +200,21 @@ int32_t ProcessorBase::ImmGenerator(uint32_t instruction)
         break;
 
     case 0b0100111: // Floating-point store or vector store
-        if (((instruction >> 12) & 0x7) == 0b110)
-        {
-            // RVV vector store: no immediate offset
-            imm = 0;
-        }
-        else
-        {
-            // Floating-point store: signed 12-bit offset
-            imm = ((instruction >> 7) & 0x1F)
-                | (((instruction >> 25) & 0x7F) << 5);
-            imm = sign_extend(imm, 12);
-        }
-        break;
+    if (((instruction >> 12) & 0x7) == 0b000 ||
+        ((instruction >> 12) & 0x7) == 0b101 ||
+        ((instruction >> 12) & 0x7) == 0b110)
+    {
+        // RVV vector store: no immediate offset
+        imm = 0;
+    }
+    else
+    {
+        // Floating-point store: signed 12-bit offset
+        imm = ((instruction >> 7) & 0x1F)
+            | (((instruction >> 25) & 0x7F) << 5);
+        imm = sign_extend(imm, 12);
+    }
+    break;
 
     /*** SB-TYPE (branch_ Instructions) ***/
     case 0b1100011:                                // branch_ (BEQ, BNE, BLT, BGE, BLTU, BGEU)
