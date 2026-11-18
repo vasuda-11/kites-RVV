@@ -217,10 +217,16 @@ void RV5StageProcessorNHNF::pipeline_execute()
 uint64_t alu_in1 = id_ex_reg_.reg1_data;
 
 const bool is_vector_load =
-    (opcode == 0x07) && (funct3 == 0x06);
+    (opcode == 0x07) &&
+    (funct3 == 0b000 ||
+     funct3 == 0b101 ||
+     funct3 == 0b110);
 
 const bool is_vector_store =
-    (opcode == 0x27) && (funct3 == 0x06);
+    (opcode == 0x27) &&
+    (funct3 == 0b000 ||
+     funct3 == 0b101 ||
+     funct3 == 0b110);
 
 // Unit-stride vector memory instructions have zero offset.
 uint64_t alu_in2 =

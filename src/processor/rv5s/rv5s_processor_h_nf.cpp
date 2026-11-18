@@ -215,13 +215,30 @@ void RV5StageProcessorHNF::pipeline_execute()
     uint8_t opcode = cur_instruction & 0x7F;
     uint8_t funct3 = (cur_instruction >> 12) & 0x7;
 
+    const bool is_vector_load =
+    (opcode == 0x07) &&
+    (funct3 == 0b000 ||
+     funct3 == 0b101 ||
+     funct3 == 0b110);
+
+    const bool is_vector_store =
+    (opcode == 0x27) &&
+    (funct3 == 0b000 ||
+     funct3 == 0b101 ||
+     funct3 == 0b110);
+
     bool is_vsetvli = (opcode == 0x57) && (funct3 == 0x7);
     const bool is_f_instruction = instruction_set::isFInstruction(cur_instruction);
     const bool is_d_instruction = instruction_set::isDInstruction(cur_instruction);
 
-    uint64_t alu_in1 = id_ex_reg_.reg1_data;
+   uint64_t alu_in1 = id_ex_reg_.reg1_data;
+
     uint64_t alu_in2 =
-        id_ex_reg_.alu_src ? static_cast<uint64_t>(id_ex_reg_.imm) : id_ex_reg_.reg2_data;
+    (is_vector_load || is_vector_store)
+        ? 0
+        : (id_ex_reg_.alu_src
+               ? static_cast<uint64_t>(id_ex_reg_.imm)
+               : id_ex_reg_.reg2_data);
     uint64_t new_vl = 0;
     uint64_t new_vtype = 0;
 

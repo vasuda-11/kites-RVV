@@ -637,6 +637,149 @@ void RVSSProcessor::HandleSyscall()
     }
 }
 
+
+void RVSSProcessor::WriteMemoryVector()
+{
+    const uint32_t instruction = current_instruction_;
+
+    const uint8_t opcode = instruction & 0x7F;
+    const uint8_t funct3 = (instruction >> 12) & 0x7;
+
+    // Determine element size.
+    uint64_t element_size = 0;
+
+    switch (funct3)
+    {
+        case 0b000:
+            element_size = 1; // e8
+            break;
+
+        case 0b101:
+            element_size = 2; // e16
+            break;
+
+        case 0b110:
+            element_size = 4; // e32
+            break;
+
+        default:
+            return;
+    }
+
+    // VLEN = 128 bits = 16 bytes.
+    const uint64_t max_elements = 16 / element_size;
+
+    uint64_t vl = registers_.ReadCsr(0xC20);
+    vl = std::min<uint64_t>(vl, max_elements);
+
+    // ---------------- VECTOR LOAD ----------------
+    if (opcode == 0x07)
+    {
+        const uint8_t vd = (instruction >> 7) & 0x1F;
+
+        // Preserve inactive vector elements.
+        vector_memory_data_ = registers_.ReadVpr(vd);
+
+        for (uint64_t i = 0; i < vl; ++i)
+        {
+            uint64_t address =
+                static_cast<uint64_t>(execution_result_)
+                + i * element_size;
+
+            uint32_t value = 0;
+
+            if (element_size == 1)
+            {
+                value = memory_controller_.readByte(address);
+            }
+            else if (element_size == 2)
+            {
+                value = memory_controller_.readHalfWord(address);
+            }
+            else
+            {
+                value = memory_controller_.readWord(address);
+            }
+
+            // Convert the element into little-endian bytes.
+            for (uint64_t byte = 0; byte < element_size; ++byte)
+            {
+                vector_memory_data_[i * element_size + byte] =
+                    static_cast<uint8_t>(
+                        (value >> (byte * 8)) & 0xFF
+                    );
+            }
+        }
+
+        return;
+    }
+
+    // ---------------- VECTOR STORE ----------------
+    if (opcode == 0x27)
+    {
+        // vs3 is encoded in bits [11:7].
+        const uint8_t vs3 = (instruction >> 7) & 0x1F;
+
+        const auto vector_data = registers_.ReadVpr(vs3);
+
+        for (uint64_t i = 0; i < vl; ++i)
+        {
+            uint64_t address =
+                static_cast<uint64_t>(execution_result_)
+                + i * element_size;
+
+            std::vector<uint8_t> old_bytes;
+            std::vector<uint8_t> new_bytes;
+
+            uint32_t value = 0;
+
+            // Assemble element from little-endian bytes.
+            for (uint64_t byte = 0; byte < element_size; ++byte)
+            {
+                old_bytes.push_back(
+                    memory_controller_.peekByte(address + byte)
+                );
+
+                value |= static_cast<uint32_t>(
+                    vector_data[i * element_size + byte]
+                ) << (byte * 8);
+            }
+
+            if (element_size == 1)
+            {
+                memory_controller_.writeByte(
+                    address, static_cast<uint8_t>(value)
+                );
+            }
+            else if (element_size == 2)
+            {
+                memory_controller_.writeHalfWord(
+                    address, static_cast<uint16_t>(value)
+                );
+            }
+            else
+            {
+                memory_controller_.writeWord(address, value);
+            }
+
+            for (uint64_t byte = 0; byte < element_size; ++byte)
+            {
+                new_bytes.push_back(
+                    memory_controller_.peekByte(address + byte)
+                );
+            }
+
+            if (old_bytes != new_bytes)
+            {
+                current_delta_.memory_changes.push_back(
+                    {address, old_bytes, new_bytes}
+                );
+            }
+        }
+    }
+}
+
+
 void RVSSProcessor::WriteMemory()
 {
     uint8_t opcode = current_instruction_ & 0b1111111;
@@ -645,6 +788,16 @@ void RVSSProcessor::WriteMemory()
 
     if (opcode == 0b1110011 && funct3 == 0b000)
     {
+        return;
+    }
+
+    // Handle RVV e32 vector loads and stores.
+    if ((opcode == 0x07 || opcode == 0x27) &&
+    (funct3 == 0b000 ||
+     funct3 == 0b101 ||
+     funct3 == 0b110))
+    {
+        WriteMemoryVector();
         return;
     }
 
@@ -868,6 +1021,35 @@ void RVSSProcessor::WriteBack()
         }
         return;
     }
+
+    // RVV e32 vector load writeback.
+    if (opcode == 0x07 &&
+    (funct3 == 0b000 ||
+     funct3 == 0b101 ||
+     funct3 == 0b110))
+    {
+        const auto old_value = registers_.ReadVpr(rd);
+
+        if (old_value != vector_memory_data_)
+        {
+            current_delta_.vector_register_changes.push_back(
+                {rd, old_value, vector_memory_data_}
+            );
+        }
+
+        registers_.WriteVpr(rd, vector_memory_data_);
+
+        return;
+    }
+
+// Vector stores do not write to a register.
+if (opcode == 0x27 &&
+        (funct3 == 0b000 ||
+         funct3 == 0b101 ||
+         funct3 == 0b110))
+{
+    return;
+}
     int32_t imm = ImmGenerator(current_instruction_);
 
     if (opcode == 0b1110011 && funct3 == 0b000)
@@ -1255,6 +1437,16 @@ void RVSSProcessor::Undo()
         }
     }
 
+    // Restore vector registers.
+    for (auto it = last.vector_register_changes.rbegin();
+        it != last.vector_register_changes.rend(); ++it)
+    {
+            registers_.WriteVpr(
+            it->reg_index,
+            it->old_value
+            );
+    }
+
     for (const auto &change : last.memory_changes)
     {
         for (size_t i = 0; i < change.old_bytes_vec.size(); ++i)
@@ -1327,6 +1519,15 @@ void RVSSProcessor::Redo()
         }
     }
 
+    // Reapply vector register changes.
+    for (const auto &change : next.vector_register_changes)
+    {
+            registers_.WriteVpr(
+            change.reg_index,
+            change.new_value
+            );
+    }
+
     for (const auto &change : next.memory_changes)
     {
         for (size_t i = 0; i < change.new_bytes_vec.size(); ++i)
@@ -1369,8 +1570,10 @@ void RVSSProcessor::Reset()
     csr_write_val_ = 0;
     csr_uimm_ = 0;
     current_delta_.register_changes.clear();
+    current_delta_.vector_register_changes.clear();
     current_delta_.memory_changes.clear();
     current_delta_.old_pc = 0;
+    vector_memory_data_.fill(0);
     current_delta_.new_pc = 0;
     undo_stack_ = std::stack<StepDelta>();
     redo_stack_ = std::stack<StepDelta>();

@@ -207,6 +207,20 @@ void RV5StageProcessorNHF::pipeline_execute()
 {
 
     uint32_t instruction = id_ex_reg_.instruction;
+    uint8_t opcode = instruction & 0x7F;
+    uint8_t funct3 = (instruction >> 12) & 0x7;
+
+    const bool is_vector_load =
+        (opcode == 0x07) &&
+        (funct3 == 0b000 ||
+        funct3 == 0b101 ||
+        funct3 == 0b110);
+
+    const bool is_vector_store =
+        (opcode == 0x27) &&
+        (funct3 == 0b000 ||
+        funct3 == 0b101 ||
+        funct3 == 0b110);
     // Existing code continues...
     alu::AluOp alu_operation = control_unit_.GetAluSignal(instruction, id_ex_reg_.alu_op > 0);
     bool overflow;
@@ -309,10 +323,16 @@ void RV5StageProcessorNHF::pipeline_execute()
             alu_in2 = id_ex_reg_.alu_src ? static_cast<uint64_t>(id_ex_reg_.imm) : alu_in2;
         }
 
+        // Vector unit-stride memory instructions have zero offset.
+        // Apply this after forwarding so forwarding cannot change the address.
+        if (is_vector_load || is_vector_store)
+        {
+            alu_in2 = 0;
+        }
+
         // --- EXECUTION ---
         // --- EXECUTION ---
-uint8_t opcode = instruction & 0x7F;
-uint8_t funct3 = (instruction >> 12) & 0x7;
+
 
 if (opcode == 0b1010111 && funct3 == 0b111 &&
     ((instruction >> 31) & 1) == 0)
@@ -380,14 +400,13 @@ else
     ex_mem_reg_.branch_taken = false;
     ex_mem_reg_.branch_target_pc = 0;
 
-    uint8_t opcode = instruction & 0b1111111;
+    
 
     // --- Conditional Branch Check (B-type) ---
     if (id_ex_reg_.branch && opcode == 0b1100011)
     {
         bool condition_met = false;
-        uint8_t funct3 = (instruction >> 12) & 0x7;
-
+       
         // Comparison check based on ALU result
         switch (funct3)
         {
