@@ -57,6 +57,10 @@ printIntermediateCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCo
             code = block.getOpcode() + " " + block.getRd() + " " +
                     block.getRs1() + " " + block.getImm();
         }
+        else if (instruction_set::isValidVTypeRInstruction(block.getOpcode()))
+        {
+            code = block.getOpcode() + " " + block.getRd()+ " "+ block.getRs1()+ " "+ block.getRs2();
+        }
         else
         {
             code = block.getOpcode() + " " + block.getImm();
@@ -327,7 +331,30 @@ uint32_t generateVectorMemoryMachineCode(const ICUnit &block)
     return machineCode;
 }
 
+uint32_t generateVectorArithMachineCode(const ICUnit &block)
+{
+    const auto &encoding =
+        instruction_set::VTypeR_type_instruction_encoding_map.at(block.getOpcode());
 
+    // Assembly is  vop vd, vs2, vs1  (parser stored them as rd, rs2, rs1)
+    const uint32_t vd     = extractRegisterIndex(block.getRd());
+    const uint32_t vs1    = extractRegisterIndex(block.getRs1());
+    const uint32_t vs2    = extractRegisterIndex(block.getRs2());
+    const uint32_t funct3 = encoding.funct3.to_ulong();
+    const uint32_t funct6 = encoding.funct6.to_ulong();
+    const uint32_t opcode = encoding.opcode.to_ulong();
+    const uint32_t vm     = 1;   // 1 = unmasked (operate on all active elements)
+
+    uint32_t machineCode = 0;
+    machineCode |= (funct6 << 26);
+    machineCode |= (vm << 25);
+    machineCode |= (vs2 << 20);
+    machineCode |= (vs1 << 15);
+    machineCode |= (funct3 << 12);
+    machineCode |= (vd << 7);
+    machineCode |= opcode;
+    return machineCode;
+}
 
 uint32_t generateFDRTypeMachineCode(const ICUnit &block)
 {
@@ -540,6 +567,10 @@ generateMachineCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCode
         else if (instruction_set::isValidVTypeIInstruction(block.getOpcode()))
         {
             code = generateVTypeIMachineCode(block);
+        }
+        else if (instruction_set::isValidVTypeRInstruction(block.getOpcode()))
+        {
+            code = generateVectorArithMachineCode(block);
         }
         else
         {

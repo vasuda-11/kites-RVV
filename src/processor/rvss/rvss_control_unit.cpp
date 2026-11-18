@@ -928,6 +928,17 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
             }
             break;
         }
+        case 0b0000111:
+        {
+            alu_src_ = true;
+            mem_read_ = true;
+            if (((instruction >> 12) & 0b111) != 0b110)   // flw/fld only, not vle32.v
+            {
+                mem_to_reg_ = true;
+                reg_write_ = true;
+            }
+            break;
+        }
         }
         break;
     }

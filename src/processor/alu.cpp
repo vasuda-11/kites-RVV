@@ -1060,5 +1060,27 @@ void Alu::setFlags(bool carry, bool zero, bool negative, bool overflow)
     overflow_ = overflow;
 }
 
+VReg Alu::executeVector(VecOp op, const VReg &vs2, const VReg &vs1, const VReg &old_vd,
+                        uint64_t vl, unsigned sew_bytes)
+{
+    VReg result = old_vd;                       // lanes >= vl keep their old value
+    const uint64_t max_lanes = result.size() / sew_bytes;
+    if (vl > max_lanes) vl = max_lanes;
+
+    for (uint64_t i = 0; i < vl; ++i)
+    {
+        uint64_t a = 0, b = 0;                  // a from vs2, b from vs1 (little-endian)
+        for (unsigned k = 0; k < sew_bytes; ++k)
+        {
+            a |= static_cast<uint64_t>(vs2[i * sew_bytes + k]) << (8 * k);
+            b |= static_cast<uint64_t>(vs1[i * sew_bytes + k]) << (8 * k);
+        }
+        const uint64_t r = (op == VecOp::ADD) ? a + b : a - b;
+        for (unsigned k = 0; k < sew_bytes; ++k)
+            result[i * sew_bytes + k] = static_cast<uint8_t>((r >> (8 * k)) & 0xFF);
+    }
+    return result;
+}
+
 } // namespace alu
 }//namespace Kites

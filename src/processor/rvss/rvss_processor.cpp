@@ -23,6 +23,7 @@
 #include <stack>
 #include <thread>
 #include <tuple>
+#include <algorithm>
 
 namespace Kites
 {
@@ -185,6 +186,9 @@ void RVSSProcessor::Execute()
 {
     uint8_t opcode = current_instruction_ & 0b1111111;
     uint8_t funct3 = (current_instruction_ >> 12) & 0b111;
+    const uint8_t funct6 = (current_instruction_ >> 26) & 0x3F;
+    is_vector_alu_   = (opcode == 0b1010111) && (funct3 == 0b000) &&
+                       (funct6 == 0b000000 || funct6 == 0b000010);
 
     is_vsetvli_ = (opcode == 0b1010111) && (funct3 == 0b111);
     if (is_vsetvli_)
@@ -197,6 +201,20 @@ void RVSSProcessor::Execute()
         const uint64_t vtypei = (current_instruction_ >> 20) & 0x7FF;
         registers_.CalculateVectorConfig(avl, vtypei, vsetvli_vl_, vsetvli_vtype_);
         execution_result_ = static_cast<int64_t>(vsetvli_vl_);
+        return;
+    }
+
+    if (is_vector_alu_)
+    {
+        const uint8_t vd  = (current_instruction_ >> 7)  & 0b11111;
+        const uint8_t vs1 = (current_instruction_ >> 15) & 0b11111;
+        const uint8_t vs2 = (current_instruction_ >> 20) & 0b11111;
+        const uint64_t vl = registers_.ReadCsr(0xC20);
+        const unsigned sew_bytes = 1u << ((registers_.ReadCsr(0xC21) >> 3) & 0b111);
+        const alu::VecOp op = (funct6 == 0) ? alu::VecOp::ADD : alu::VecOp::SUB;
+        vector_result_ = alu::Alu::executeVector(op, registers_.ReadVpr(vs2),
+                                                 registers_.ReadVpr(vs1),
+                                                 registers_.ReadVpr(vd), vl, sew_bytes);
         return;
     }
 
@@ -642,7 +660,7 @@ void RVSSProcessor::WriteMemory()
     uint8_t opcode = current_instruction_ & 0b1111111;
     uint8_t rs2 = (current_instruction_ >> 20) & 0b11111;
     uint8_t funct3 = (current_instruction_ >> 12) & 0b111;
-
+    if (is_vector_alu_) return;       // result already computed in Execute()
     if (opcode == 0b1110011 && funct3 == 0b000)
     {
         return;
@@ -866,6 +884,15 @@ void RVSSProcessor::WriteBack()
                 current_delta_.register_changes.push_back({rd, 0, old_rd, vsetvli_vl_});
             registers_.WriteGpr(rd, vsetvli_vl_);
         }
+        return;
+    }
+        if (is_vector_alu_)
+    {
+        const uint8_t vd = (current_instruction_ >> 7) & 0b11111;
+        const auto old_value = registers_.ReadVpr(vd);
+        if (old_value != vector_result_)
+            current_delta_.vector_register_changes.push_back({vd, old_value, vector_result_});
+        registers_.WriteVpr(vd, vector_result_);
         return;
     }
     int32_t imm = ImmGenerator(current_instruction_);
@@ -1255,6 +1282,10 @@ void RVSSProcessor::Undo()
         }
     }
 
+        for (auto it = last.vector_register_changes.rbegin();
+            it != last.vector_register_changes.rend(); ++it)
+            registers_.WriteVpr(it->reg_index, it->old_value);
+
     for (const auto &change : last.memory_changes)
     {
         for (size_t i = 0; i < change.old_bytes_vec.size(); ++i)
@@ -1326,6 +1357,9 @@ void RVSSProcessor::Redo()
             break;
         }
     }
+
+        for (const auto &change : next.vector_register_changes)
+        registers_.WriteVpr(change.reg_index, change.new_value);
 
     for (const auto &change : next.memory_changes)
     {

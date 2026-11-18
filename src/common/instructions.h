@@ -196,7 +196,10 @@ enum class Instruction
 
     kvse8_v,
     kvse16_v,
-    kvse32_v
+    kvse32_v,
+
+    kvadd_v,
+    kvsub_v
 };
 
 // TODO: use enum class for instruction encoding
@@ -429,6 +432,18 @@ struct VTypeIInstructionEncoding
     }
 };
 
+struct VTypeRInstructionEncoding
+{
+    std::bitset<7> opcode;
+    std::bitset<3> funct3;
+    std::bitset<6> funct6;
+
+    VTypeRInstructionEncoding(unsigned int opcode, unsigned int funct3, unsigned int funct6)
+        : opcode(opcode), funct3(funct3), funct6(funct6)
+        {
+        }
+};
+
 /**
  * @brief Enum that represents different syntax types for instructions.
  */
@@ -473,6 +488,7 @@ enum class SyntaxType
                          ///< ) rparen
 
     O_VEC_C_LP_GPR_RP, ///< Opcode vector-register, (general-register)
+    O_VPR_C_VPR_C_VPR
 };
 
 extern std::unordered_map<std::string, RTypeInstructionEncoding> R_type_instruction_encoding_map;
@@ -504,6 +520,8 @@ extern std::unordered_map<std::string, FDSTypeInstructionEncoding>
     F_D_S_type_instruction_encoding_map;
 extern std::unordered_map<std::string, VTypeIInstructionEncoding>
     VTypeI_type_instruction_encoding_map;
+extern std::unordered_map<std::string, VTypeRInstructionEncoding>
+    VTypeR_type_instruction_encoding_map;
 /**
  * @brief A map that associates instruction names with their expected syntax.
  *
@@ -540,6 +558,7 @@ bool isValidFDITypeInstruction(const std::string &instruction);
 bool isValidFDSTypeInstruction(const std::string &instruction);
 
 bool isValidVTypeIInstruction(const std::string &instruction);
+bool isValidVTypeRInstruction(const std::string &instruction);
 
 bool isFInstruction(const uint32_t &instruction);
 bool isDInstruction(const uint32_t &instruction);

@@ -188,8 +188,13 @@ std::unordered_map<Instruction, InstructionEncoding> instruction_encoding_map = 
 
     {Instruction::kvsetvli, {0b1010111, -1, 0b111, -1, -1, -1}},
     {Instruction::kvle32_v,{0b0000111,-1,0b110,-1,-1,-1}},
-    {Instruction::kvse32_v,{0b0100111,-1,0b110,-1,-1,-1}}
-
+    {Instruction::kvse32_v,{0b0100111,-1,0b110,-1,-1,-1}},
+    {Instruction::kvadd_v,  {0b1010111, -1, 0b000, -1, 0b000000, -1}},
+    {Instruction::kvsub_v,  {0b1010111, -1, 0b000, -1, 0b000010, -1}},
+    {Instruction::kvle8_v,  {0b0000111, -1, 0b000, -1, -1, -1}},
+    {Instruction::kvle16_v, {0b0000111, -1, 0b101, -1, -1, -1}},
+    {Instruction::kvse8_v,  {0b0100111, -1, 0b000, -1, -1, -1}},
+    {Instruction::kvse16_v, {0b0100111, -1, 0b101, -1, -1, -1}}
 };
 
 std::unordered_map<std::string, Instruction> instruction_string_map = {
@@ -360,7 +365,10 @@ std::unordered_map<std::string, Instruction> instruction_string_map = {
 
     {"vse8.v", Instruction::kvse8_v},
     {"vse16.v", Instruction::kvse16_v},
-    {"vse32.v", Instruction::kvse32_v}
+    {"vse32.v", Instruction::kvse32_v},
+
+    {"vadd.v", Instruction::kvadd_v},
+    {"vsub.v", Instruction::kvsub_v},
 };
 
 static const std::unordered_set<std::string> valid_instructions = {
@@ -375,6 +383,7 @@ static const std::unordered_set<std::string> valid_instructions = {
     "vsetvli",
     "vle8.v", "vle16.v", "vle32.v",
     "vse8.v", "vse16.v", "vse32.v",
+    "vadd.v", "vsub.v",
 
     "la", "nop", "li", "mv", "not", "neg", "negw", "sext.w", "seqz", "snez", "sltz", "sgtz", "beqz",
     "bnez", "blez", "bgez", "bltz", "bgtz", "bgt", "ble", "bgtu", "bleu", "j", "jr", "ret", "call",
@@ -454,6 +463,8 @@ static const std::unordered_set<std::string> I2TypeInstructions = {"slli",  "srl
 static const std::unordered_set<std::string> I3TypeInstructions = {"ecall", "ebreak"};
 
 static const std::unordered_set<std::string> VTypeIInstructions = {"vsetvli"};
+
+static const std::unordered_set<std::string> VRTypeInstructions = {"vadd.v", "vsub.v"};
 
 static const std::unordered_set<std::string> STypeInstructions = {"sb", "sh", "sw", "sd"};
 
@@ -614,6 +625,11 @@ std::unordered_map<std::string, I2TypeInstructionEncoding> I2_type_instruction_e
 
 std::unordered_map<std::string, VTypeIInstructionEncoding> VTypeI_type_instruction_encoding_map = {
     {"vsetvli", {0b1010111, 0b111}}
+};
+
+std::unordered_map<std::string, VTypeRInstructionEncoding> VTypeR_type_instruction_encoding_map = {
+    {"vadd.v", {0b1010111, 0b000, 0b000000}},
+    {"vsub.v", {0b1010111, 0b000, 0b000010}}
 };
 
 std::unordered_map<std::string, STypeInstructionEncoding> S_type_instruction_encoding_map = {
@@ -857,6 +873,9 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"vse8.v",  {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vse16.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vse32.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
+
+    {"vadd.v", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vsub.v", {SyntaxType::O_VPR_C_VPR_C_VPR}},
 
     {"fence", {SyntaxType::O}},
     {"fence_i", {SyntaxType::O}},
@@ -1122,6 +1141,10 @@ bool isValidVTypeIInstruction(const std::string &instruction)
 {
    return (VTypeIInstructions.find(instruction) != VTypeIInstructions.end()); 
 }
+bool isValidVTypeRInstruction(const std::string &instruction)
+{
+    return (VRTypeInstructions.find(instruction)!=VRTypeInstructions.end());
+}
 
 bool isFInstruction(const uint32_t &instruction)
 {
@@ -1249,6 +1272,7 @@ std::string getExpectedSyntaxes(const std::string &opcode)
         {SyntaxType::O_FPR_C_I_LP_GPR_RP, "<fp-reg>, <imm>(<gp-reg>)"},
         {SyntaxType::O_GPR_C_GPR_C_VTYPEI, "<gp-reg>, <gp-reg>, <vtypei>"},
         {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL, "<gp-reg>, <gp-reg>, <sew>, <lmul>"},
+        {SyntaxType::O_VPR_C_VPR_C_VPR, "<vp-reg>, <vp-reg>, <vp-reg>"}
     };
 
     std::string syntaxes;
@@ -1281,6 +1305,8 @@ InstructionType getInstructionType(const std::string &instruction)
     if (isValidI3TypeInstruction(instruction))
         return InstructionType::I_TYPE;
     if (isValidVTypeIInstruction(instruction))
+        return InstructionType::V_TYPE;
+    if (isValidVTypeRInstruction(instruction))
         return InstructionType::V_TYPE;
     if (isValidSTypeInstruction(instruction))
         return InstructionType::S_TYPE;
@@ -1331,9 +1357,11 @@ std::string disassemble(uint32_t instruction)
     uint8_t rs1 = (instruction >> 15) & 0x1F;
     uint8_t rs2 = (instruction >> 20) & 0x1F;
     uint8_t funct7 = (instruction >> 25) & 0x7F;
+    uint8_t funct6 = (instruction >> 26) & 0x3F;
 
     auto xr = [](uint8_t r) { return "x" + std::to_string(r); };
     auto fr = [](uint8_t r) { return "f" + std::to_string(r); };
+    auto vr = [](uint8_t r) { return "v" + std::to_string(r); };
     auto signext = [](int32_t v, int b) -> int32_t { return (v << (32 - b)) >> (32 - b); };
 
     auto immI = [&] { return signext((int32_t)(instruction >> 20), 12); };
@@ -1842,20 +1870,23 @@ std::string disassemble(uint32_t instruction)
 
         break;
     }
-        case 0b1010111:
-    { // Vector instructions
-        if (funct3 == 0b111 && ((instruction >> 31) & 1) == 0)
-        {
-            uint16_t vtypei = (instruction >> 20) & 0x7FF;
+    case 0b1010111:
+{
+    if (funct3 == 0b111 && ((instruction >> 31) & 1) == 0)
+    {
+         uint16_t vtypei = (instruction >> 20) & 0x7FF;
 
-            char vtypeBuf[8];
-            snprintf(vtypeBuf, sizeof(vtypeBuf), "0x%03x", vtypei);
-
-            return "vsetvli " + xr(rd) + ", " + xr(rs1) + ", " +
-                   std::string(vtypeBuf);
-        }
-        break;
+        char vtypeBuf[8];
+        snprintf(vtypeBuf, sizeof(vtypeBuf), "0x%03x", vtypei);
+        return "vsetvli " + xr(rd) + ", " + xr(rs1) + ", " + std::string(vtypeBuf);
     }
+    if (funct3 == 0b000 && ((instruction >> 25) & 1) == 1)   // OPIVV, unmasked
+    {
+        if (funct6 == 0)  return "vadd.v " + vr(rd) + ", " + vr(rs2) + ", " + vr(rs1);
+        if (funct6 == 2)  return "vsub.v " + vr(rd) + ", " + vr(rs2) + ", " + vr(rs1);
+    }
+    break;
+}
 
     } // end switch
 

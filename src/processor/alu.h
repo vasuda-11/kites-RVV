@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <ostream>
+#include <array>
 
 // #pragma float_control(precise, on)
 // #pragma STDC FENV_ACCESS ON
@@ -344,6 +345,9 @@ inline std::ostream &operator<<(std::ostream &os, const AluOp &op)
     }
     return os;
 }
+
+enum class VecOp { ADD, SUB };
+using VReg = std::array<uint8_t, 16>;
 /**
  * @brief The alu class is responsible for performing arithmetic and logic operations.
  */
@@ -369,7 +373,8 @@ class Alu
     [[nodiscard]] static std::pair<uint64_t, bool> execute(AluOp op, uint64_t a, uint64_t b);
 
     // TODO: check all the floating point operations
-
+    [[nodiscard]] static VReg executeVector(VecOp op, const VReg &vs2, const VReg &vs1,
+                                        const VReg &old_vd, uint64_t vl, unsigned sew_bytes);
     [[nodiscard]] static std::pair<uint64_t, uint8_t>
     fpexecute(AluOp op, uint64_t ina, uint64_t inb, uint64_t inc, uint8_t rm);
 

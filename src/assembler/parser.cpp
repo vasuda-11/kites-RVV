@@ -427,6 +427,11 @@ void Parser::parseTextDirective()
                     valid_syntax = parse_O_VEC_C_LP_GPR_RP();
                     break;
                 }
+                case instruction_set::SyntaxType::O_VPR_C_VPR_C_VPR:
+                {
+                    valid_syntax = parse_O_VPR_C_VPR_C_VPR();
+                    break;
+                }
 
                 case instruction_set::SyntaxType::O_FPR_C_FPR_C_FPR_C_FPR:
                 {

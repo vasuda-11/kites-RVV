@@ -14,6 +14,7 @@
 #include <iostream>
 #include <stack>
 #include <vector>
+#include <array>
 
 
 // TODO: use a circular buffer instead of a stack for undo/redo
@@ -38,6 +39,9 @@ class RVSSProcessor : public ProcessorBase
     bool is_vsetvli_ = false;
     uint64_t vsetvli_vl_ = 0;
     uint64_t vsetvli_vtype_ = 0;
+        // vector instruction state: set in Execute(), used in WriteMemory()/WriteBack()
+    bool is_vector_alu_   = false;
+    std::array<uint8_t, 16> vector_result_{};
     // int64_t memory_address_{};
     // int64_t memory_data_{};
     uint64_t return_address_{};
