@@ -89,33 +89,33 @@ void RV5SControlUnit::SetControlSignals(uint32_t instruction)
     }
 
     // F and D Extensions
-   case 0b0000111: // FP loads and RVV vector loads
-    {
+ 
+case 0b0000111: // FP loads and RVV vector loads
+{
     uint8_t funct3 = (instruction >> 12) & 0b111;
 
-    // RVV vector loads: vle8.v, vle16.v, vle32.v
+    // Existing load behaviour
+    alu_src_ = true;
+    mem_to_reg_ = true;
+    mem_read_ = true;
+    alu_op_ = 0;
+
+    // Vector loads do not write to the integer register file.
     if (funct3 == 0b000 ||
         funct3 == 0b101 ||
         funct3 == 0b110)
     {
-        alu_src_ = true;
-        mem_to_reg_ = true;
-        mem_read_ = true;
         reg_write_ = false;
-        alu_op_ = 0;
     }
     else
     {
-        // Existing FLW / FLD behavior
-        alu_src_ = true;
-        mem_to_reg_ = true;
+        // Existing FLW / FLD behaviour
         reg_write_ = true;
-        mem_read_ = true;
-        alu_op_ = 0;
     }
 
     break;
-    }
+}
+
    case 0b0100111: // FP stores (FSW, FSD) and RVV vector stores
     {
     uint8_t funct3 = (instruction >> 12) & 0b111;

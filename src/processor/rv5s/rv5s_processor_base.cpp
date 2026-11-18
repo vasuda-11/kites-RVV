@@ -1171,6 +1171,11 @@ void RV5StageVM_Base::Redo()
         }
     }
 
+    for (const auto &change : next.vector_register_changes)
+{
+    registers_.WriteVpr(change.reg_index, change.new_value);
+}
+
     program_counter_ = next.new_pc;
     cycle_s_ = next.new_cycle;
     instructions_retired_ = next.new_instructions_retired;

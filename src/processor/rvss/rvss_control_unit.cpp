@@ -104,11 +104,18 @@ void RVSSControlUnit::SetControlSignals(uint32_t instruction)
     // F extension + D extension
     case 0b0000111:
     { // F-Type Load instructions (FLW, FLD)
+        uint8_t funct3 = (instruction >> 12) & 0b111;
+
         alu_src_ = true;
         mem_to_reg_ = true;
-        reg_write_ = true;
         mem_read_ = true;
-        break;
+
+        bool is_vector_load =(funct3 == 0b000 || funct3 == 0b101 || funct3 == 0b110);
+
+            reg_write_ = !is_vector_load;
+            break;
+
+    
     }
     case 0b0100111:
     { // F-Type Store instructions (FSW, FSD)
@@ -947,6 +954,10 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
     { // F-Type Load
         switch (funct3)
         {
+         case 0b000:
+        { // VLE8.V
+            return alu::AluOp::ADD;
+        }   
         case 0b010:
         { // FLW
             return alu::AluOp::ADD;
@@ -955,6 +966,16 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
         { // FLD
             return alu::AluOp::ADD;
         }
+        case 0b110:
+        { //VLE32.V
+            return alu::AluOp::ADD;
+        }
+        case 0b101:
+        {// VLE16.V
+            return alu::AluOp::ADD;
+        }
+        default:
+        break;
         }
         break;
     }
@@ -963,6 +984,10 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
     { // F-Type Store
         switch (funct3)
         {
+        case 0b000:
+        { // VSE8.V
+            return alu::AluOp::ADD;
+        }
         case 0b010:
         { // FSW
             return alu::AluOp::ADD;
@@ -972,6 +997,14 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
         { // FSD
             return alu::AluOp::ADD;
             break;
+        }
+        case 0b110:
+        { //VSE32.V
+             return alu::AluOp::ADD;
+        }
+        case 0b101:
+        { //VSE16.V
+             return alu::AluOp::ADD;
         }
         default:
             break;

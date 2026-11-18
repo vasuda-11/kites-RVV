@@ -14,7 +14,7 @@
 #include <iostream>
 #include <stack>
 #include <vector>
-#include <array>
+#include<array>
 
 
 // TODO: use a circular buffer instead of a stack for undo/redo
@@ -60,6 +60,9 @@ class RVSSProcessor : public ProcessorBase
 
     RVSingleStageStepDelta current_delta_;
 
+    // Temporary data for vector load operations.
+    std::array<uint8_t, 16> vector_memory_data_{};
+
     void Fetch();
 
     void Decode();
@@ -69,7 +72,8 @@ class RVSSProcessor : public ProcessorBase
     void ExecuteDouble();
     void ExecuteCsr();
     void HandleSyscall();
-
+    // Vector memory operation.
+    void WriteMemoryVector();
     void WriteMemory();
     void WriteMemoryFloat();
     void WriteMemoryDouble();
