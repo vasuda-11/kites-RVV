@@ -199,7 +199,25 @@ enum class Instruction
     kvse32_v,
 
     kvadd_v,
-    kvsub_v
+    kvsub_v,
+
+    kvmin_vv,
+    kvmaxu_vv,
+    kvmax_vv,
+    kvrsub_vx,
+    kvsrl_vi,
+    kvmul_vx,
+    kvmacc_vx,
+    kvmv_v_i,
+    kvmv_x_s,
+    kvwredsumu_vs,
+
+    // custom image-processing extension (custom-0 opcode)
+    kvabd,
+    kvsad,
+    kvrgb2y,
+    kvgradmag,
+    kvconv3
 };
 
 // TODO: use enum class for instruction encoding
@@ -488,7 +506,14 @@ enum class SyntaxType
                          ///< ) rparen
 
     O_VEC_C_LP_GPR_RP, ///< Opcode vector-register, (general-register)
-    O_VPR_C_VPR_C_VPR
+    O_VPR_C_VPR_C_VPR, ///< Opcode vd, vs2, vs1          (vadd.vv, vmin.vv, vwredsumu.vs, ...)
+    O_VPR_C_VPR_C_GPR, ///< Opcode vd, vs2, rs1          (vrsub.vx, vmul.vx)
+    O_VPR_C_GPR_C_VPR, ///< Opcode vd, rs1, vs2          (vmacc.vx)
+    O_VPR_C_VPR_C_I,   ///< Opcode vd, vs2, uimm5        (vsrl.vi)
+    O_VPR_C_I,         ///< Opcode vd, simm5             (vmv.v.i)
+    O_GPR_C_VPR,       ///< Opcode rd, vs2               (vmv.x.s)
+    O_GPR_C_VPR_C_VPR, ///< Opcode rd, vs2, vs1          (vsad)
+    O_VPR_C_VPR        ///< Opcode vd, vs2               (vrgb2y)
 };
 
 extern std::unordered_map<std::string, RTypeInstructionEncoding> R_type_instruction_encoding_map;

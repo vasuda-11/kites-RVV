@@ -182,13 +182,121 @@ void RVSSProcessor::Decode()
     control_unit_.SetControlSignals(current_instruction_);
 }
 
+namespace
+{
+// Shape of a supported RVV integer arithmetic instruction (opcode OP-V, vm = 1).
+enum class VectorForm
+{
+    None,
+    VectorVector,    // vd[i] = vs2[i] op vs1[i]
+    VectorScalar,    // vd[i] = vs2[i] op x[rs1]
+    VectorImmediate, // vd[i] = vs2[i] op imm5   (vmv.v.i: splat imm5)
+    MoveToScalar,    // x[rd] = vs2[0]            (vmv.x.s)
+    // custom image-processing extension (custom-0 opcode)
+    SadToScalar,     // x[rd] = sum |vs2[i]-vs1[i]|  (vsad)
+    Rgb2Gray,        // vd[i] = (77*R+150*G+29*B)>>8, R/G/B = vs2, vs2+1, vs2+2  (vrgb2y)
+    Convolve3        // vd[i] = conv3(vs2, x[rs1])    (vconv3)
+};
+
+struct VectorArithDecode
+{
+    bool valid = false;
+    alu::VecOp op = alu::VecOp::ADD;
+    VectorForm form = VectorForm::None;
+};
+
+VectorArithDecode decodeVectorArith(uint32_t inst)
+{
+    VectorArithDecode d;
+    const uint32_t opcode = inst & 0x7F;
+    const uint32_t funct3 = (inst >> 12) & 0x7;
+    const uint32_t funct6 = (inst >> 26) & 0x3F;
+    const uint32_t vm = (inst >> 25) & 1;
+    const uint32_t rs1 = (inst >> 15) & 0x1F;
+    const uint32_t vs2 = (inst >> 20) & 0x1F;
+    if (vm != 1)
+        return d; // masked forms are not supported
+
+    auto set = [&d](alu::VecOp op, VectorForm form)
+    {
+        d.valid = true;
+        d.op = op;
+        d.form = form;
+    };
+
+    if (opcode == 0b0001011) // custom-0: image-processing extension
+    {
+        if (funct3 == 0b000)
+        {
+            if (funct6 == 0b000000)
+                set(alu::VecOp::ABD, VectorForm::VectorVector); // vabd
+            else if (funct6 == 0b000001)
+                set(alu::VecOp::ABD, VectorForm::SadToScalar); // vsad (op unused)
+            else if (funct6 == 0b000010)
+                set(alu::VecOp::GRADMAG, VectorForm::VectorVector); // vgradmag
+        }
+        else if (funct3 == 0b001 && funct6 == 0 && rs1 == 0 && vs2 <= 29)
+            set(alu::VecOp::ADD, VectorForm::Rgb2Gray); // vrgb2y (op unused)
+        else if (funct3 == 0b100 && funct6 == 0)
+            set(alu::VecOp::ADD, VectorForm::Convolve3); // vconv3 (op unused)
+        return d;
+    }
+
+    if (opcode != 0b1010111)
+        return d; // not OP-V
+
+    switch (funct3)
+    {
+    case 0b000: // OPIVV
+        switch (funct6)
+        {
+        case 0b000000: set(alu::VecOp::ADD, VectorForm::VectorVector); break;       // vadd.vv
+        case 0b000010: set(alu::VecOp::SUB, VectorForm::VectorVector); break;       // vsub.vv
+        case 0b000101: set(alu::VecOp::MIN, VectorForm::VectorVector); break;       // vmin.vv
+        case 0b000110: set(alu::VecOp::MAXU, VectorForm::VectorVector); break;      // vmaxu.vv
+        case 0b000111: set(alu::VecOp::MAX, VectorForm::VectorVector); break;       // vmax.vv
+        case 0b110000: set(alu::VecOp::WREDSUMU, VectorForm::VectorVector); break;  // vwredsumu.vs
+        default: break;
+        }
+        break;
+    case 0b100: // OPIVX
+        if (funct6 == 0b000011)
+            set(alu::VecOp::RSUB, VectorForm::VectorScalar); // vrsub.vx
+        break;
+    case 0b011: // OPIVI
+        if (funct6 == 0b101000)
+            set(alu::VecOp::SRL, VectorForm::VectorImmediate); // vsrl.vi
+        else if (funct6 == 0b010111 && vs2 == 0)
+            set(alu::VecOp::MV, VectorForm::VectorImmediate); // vmv.v.i
+        break;
+    case 0b110: // OPMVX
+        if (funct6 == 0b100101)
+            set(alu::VecOp::MUL, VectorForm::VectorScalar); // vmul.vx
+        else if (funct6 == 0b101101)
+            set(alu::VecOp::MACC, VectorForm::VectorScalar); // vmacc.vx
+        break;
+    case 0b010: // OPMVV
+        if (funct6 == 0b010000 && rs1 == 0)
+            set(alu::VecOp::ADD, VectorForm::MoveToScalar); // vmv.x.s (op unused)
+        break;
+    default:
+        break;
+    }
+    return d;
+}
+} // namespace
+
 void RVSSProcessor::Execute()
 {
     uint8_t opcode = current_instruction_ & 0b1111111;
     uint8_t funct3 = (current_instruction_ >> 12) & 0b111;
-    const uint8_t funct6 = (current_instruction_ >> 26) & 0x3F;
-    is_vector_alu_   = (opcode == 0b1010111) && (funct3 == 0b000) &&
-                       (funct6 == 0b000000 || funct6 == 0b000010);
+    // Decode RVV integer arithmetic (opcode OP-V, unmasked). Flags are assigned on every
+    // instruction so they can never be stale from a previous one.
+    const VectorArithDecode vdec = decodeVectorArith(current_instruction_);
+    const bool to_gpr = vdec.valid && (vdec.form == VectorForm::MoveToScalar ||
+                                       vdec.form == VectorForm::SadToScalar);
+    is_vector_alu_ = vdec.valid && !to_gpr;
+    is_vector_to_gpr_ = to_gpr;
 
     is_vsetvli_ = (opcode == 0b1010111) && (funct3 == 0b111);
     if (is_vsetvli_)
@@ -204,17 +312,60 @@ void RVSSProcessor::Execute()
         return;
     }
 
-    if (is_vector_alu_)
+    if (vdec.valid)
     {
-        const uint8_t vd  = (current_instruction_ >> 7)  & 0b11111;
-        const uint8_t vs1 = (current_instruction_ >> 15) & 0b11111;
+        const uint8_t vd = (current_instruction_ >> 7) & 0b11111;
+        const uint8_t field = (current_instruction_ >> 15) & 0b11111; // vs1, x[rs1] or imm5
         const uint8_t vs2 = (current_instruction_ >> 20) & 0b11111;
         const uint64_t vl = registers_.ReadCsr(0xC20);
         const unsigned sew_bytes = 1u << ((registers_.ReadCsr(0xC21) >> 3) & 0b111);
-        const alu::VecOp op = (funct6 == 0) ? alu::VecOp::ADD : alu::VecOp::SUB;
-        vector_result_ = alu::Alu::executeVector(op, registers_.ReadVpr(vs2),
-                                                 registers_.ReadVpr(vs1),
-                                                 registers_.ReadVpr(vd), vl, sew_bytes);
+
+        switch (vdec.form)
+        {
+        case VectorForm::VectorVector:
+            vector_result_ = alu::Alu::executeVector(vdec.op, registers_.ReadVpr(vs2),
+                                                     registers_.ReadVpr(field),
+                                                     registers_.ReadVpr(vd), vl, sew_bytes);
+            break;
+        case VectorForm::VectorScalar:
+            vector_result_ = alu::Alu::executeVectorScalar(vdec.op, registers_.ReadVpr(vs2),
+                                                           registers_.ReadGpr(field),
+                                                           registers_.ReadVpr(vd), vl, sew_bytes);
+            break;
+        case VectorForm::VectorImmediate:
+        {
+            // vmv.v.i takes a signed 5-bit immediate, vsrl.vi an unsigned one.
+            const uint64_t imm = (vdec.op == alu::VecOp::MV)
+                                     ? static_cast<uint64_t>(static_cast<int64_t>(field >= 16 ? int(field) - 32 : int(field)))
+                                     : static_cast<uint64_t>(field);
+            vector_result_ = alu::Alu::executeVectorScalar(vdec.op, registers_.ReadVpr(vs2), imm,
+                                                           registers_.ReadVpr(vd), vl, sew_bytes);
+            break;
+        }
+        case VectorForm::MoveToScalar:
+            // vmv.x.s ignores vl: x[rd] = sign-extended element 0 of vs2
+            execution_result_ = alu::Alu::vectorElement0Signed(registers_.ReadVpr(vs2), sew_bytes);
+            break;
+        case VectorForm::SadToScalar:
+            // vsad: x[rd] = sum of |vs2[i] - vs1[i]| over the first vl elements (unsigned)
+            execution_result_ = static_cast<int64_t>(alu::Alu::vectorSad(
+                registers_.ReadVpr(vs2), registers_.ReadVpr(field), vl, sew_bytes));
+            break;
+        case VectorForm::Rgb2Gray:
+            // R, G, B live in three consecutive registers vs2, vs2+1, vs2+2
+            vector_result_ = alu::Alu::executeRgb2Y(
+                registers_.ReadVpr(vs2), registers_.ReadVpr(vs2 + 1), registers_.ReadVpr(vs2 + 2),
+                registers_.ReadVpr(vd), vl, sew_bytes);
+            break;
+        case VectorForm::Convolve3:
+            // coefficients are packed in x[rs1] (see docs/CUSTOM_VECTOR_INSTRUCTIONS.md)
+            vector_result_ = alu::Alu::executeConv3(registers_.ReadVpr(vs2),
+                                                    registers_.ReadGpr(field),
+                                                    registers_.ReadVpr(vd), vl, sew_bytes);
+            break;
+        default:
+            break;
+        }
         return;
     }
 
@@ -803,7 +954,7 @@ void RVSSProcessor::WriteMemory()
     uint8_t opcode = current_instruction_ & 0b1111111;
     uint8_t rs2 = (current_instruction_ >> 20) & 0b11111;
     uint8_t funct3 = (current_instruction_ >> 12) & 0b111;
-    if (is_vector_alu_) return;       // result already computed in Execute()
+    if (is_vector_alu_ || is_vector_to_gpr_) return; // result already computed in Execute()
     if (opcode == 0b1110011 && funct3 == 0b000)
     {
         return;
@@ -1046,6 +1197,20 @@ void RVSSProcessor::WriteBack()
         if (old_value != vector_result_)
             current_delta_.vector_register_changes.push_back({vd, old_value, vector_result_});
         registers_.WriteVpr(vd, vector_result_);
+        return;
+    }
+
+    if (is_vector_to_gpr_)
+    {
+        // vmv.x.s / vsad: x[rd] <- scalar result
+        if (rd != 0)
+        {
+            const uint64_t new_value = static_cast<uint64_t>(execution_result_);
+            const uint64_t old_rd = registers_.ReadGpr(rd);
+            if (old_rd != new_value)
+                current_delta_.register_changes.push_back({rd, 0, old_rd, new_value});
+            registers_.WriteGpr(rd, new_value);
+        }
         return;
     }
 

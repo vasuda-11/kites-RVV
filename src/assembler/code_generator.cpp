@@ -59,7 +59,8 @@ printIntermediateCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCo
         }
         else if (instruction_set::isValidVTypeRInstruction(block.getOpcode()))
         {
-            code = block.getOpcode() + " " + block.getRd()+ " "+ block.getRs1()+ " "+ block.getRs2();
+            code = block.getOpcode() + " " + block.getRd() + " " + block.getRs1() + " " +
+                   block.getRs2() + " " + block.getImm();
         }
         else
         {
@@ -336,20 +337,29 @@ uint32_t generateVectorArithMachineCode(const ICUnit &block)
     const auto &encoding =
         instruction_set::VTypeR_type_instruction_encoding_map.at(block.getOpcode());
 
-    // Assembly is  vop vd, vs2, vs1  (parser stored them as rd, rs2, rs1)
-    const uint32_t vd     = extractRegisterIndex(block.getRd());
-    const uint32_t vs1    = extractRegisterIndex(block.getRs1());
-    const uint32_t vs2    = extractRegisterIndex(block.getRs2());
+    // The parser stores operands by role (see csr_formats.cpp):
+    //   rd  -> bits 11:7   (vd, or x[rd] for vmv.x.s)
+    //   rs2 -> bits 24:20  (vs2; absent for vmv.v.i -> 0)
+    //   rs1 -> bits 19:15  (vs1 or x[rs1]); otherwise the 5-bit immediate; otherwise 0
+    const uint32_t vd = extractRegisterIndex(block.getRd());
+    const uint32_t vs2 = block.getRs2().empty() ? 0 : extractRegisterIndex(block.getRs2());
+
+    uint32_t field_19_15 = 0;
+    if (!block.getRs1().empty())
+        field_19_15 = extractRegisterIndex(block.getRs1());
+    else if (!block.getImm().empty())
+        field_19_15 = static_cast<uint32_t>(std::stoi(block.getImm())) & 0x1Fu;
+
     const uint32_t funct3 = encoding.funct3.to_ulong();
     const uint32_t funct6 = encoding.funct6.to_ulong();
     const uint32_t opcode = encoding.opcode.to_ulong();
-    const uint32_t vm     = 1;   // 1 = unmasked (operate on all active elements)
+    const uint32_t vm = 1; // 1 = unmasked (operate on all active elements)
 
     uint32_t machineCode = 0;
     machineCode |= (funct6 << 26);
     machineCode |= (vm << 25);
     machineCode |= (vs2 << 20);
-    machineCode |= (vs1 << 15);
+    machineCode |= (field_19_15 << 15);
     machineCode |= (funct3 << 12);
     machineCode |= (vd << 7);
     machineCode |= opcode;

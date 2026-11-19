@@ -24,11 +24,14 @@ class RegisterModel : public QAbstractTableModel
     QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
 
     void setDisplayBase(Base base);
+    /// Decimal view of vector registers: false = unsigned elements (default), true = signed.
+    void setVectorSigned(bool showSigned);
     void changeRegisterFile(RegisterFile *regfile);
 
   private:
     RegisterFile *m_currentRegisterFile;
     Base m_displayBase = Base::Hexadecimal;
+    bool m_vectorSigned = false;
     size_t m_highlightedRegisterIndex = -1; // No register highlighted by default
   public slots:
     void updateRegisterValue(size_t regIndex, uint64_t value);

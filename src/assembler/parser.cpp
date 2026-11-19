@@ -433,6 +433,48 @@ void Parser::parseTextDirective()
                     break;
                 }
 
+                case instruction_set::SyntaxType::O_VPR_C_VPR_C_GPR:
+                {
+                    valid_syntax = parse_O_VPR_C_VPR_C_GPR();
+                    break;
+                }
+
+                case instruction_set::SyntaxType::O_VPR_C_GPR_C_VPR:
+                {
+                    valid_syntax = parse_O_VPR_C_GPR_C_VPR();
+                    break;
+                }
+
+                case instruction_set::SyntaxType::O_VPR_C_VPR_C_I:
+                {
+                    valid_syntax = parse_O_VPR_C_VPR_C_I();
+                    break;
+                }
+
+                case instruction_set::SyntaxType::O_VPR_C_I:
+                {
+                    valid_syntax = parse_O_VPR_C_I();
+                    break;
+                }
+
+                case instruction_set::SyntaxType::O_GPR_C_VPR:
+                {
+                    valid_syntax = parse_O_GPR_C_VPR();
+                    break;
+                }
+
+                case instruction_set::SyntaxType::O_GPR_C_VPR_C_VPR:
+                {
+                    valid_syntax = parse_O_GPR_C_VPR_C_VPR();
+                    break;
+                }
+
+                case instruction_set::SyntaxType::O_VPR_C_VPR:
+                {
+                    valid_syntax = parse_O_VPR_C_VPR();
+                    break;
+                }
+
                 case instruction_set::SyntaxType::O_FPR_C_FPR_C_FPR_C_FPR:
                 {
                     valid_syntax = parse_O_FPR_C_FPR_C_FPR_C_FPR();

@@ -167,7 +167,11 @@ int32_t ProcessorBase::ImmGenerator(uint32_t instruction)
     case 0b0010011: // ALU Immediate
     case 0b0000011: // Integer Load
     case 0b1100111: // JALR
-    case 0b1010111: // V-type (vsetvli)
+        imm = (instruction >> 20) & 0xFFF;
+        imm = sign_extend(imm, 12);
+        break;
+
+    case 0b1010111: // V-type (vsetvli): vtypei is an unsigned field
         imm = (instruction >> 20) & 0x7FF;
         break;
 

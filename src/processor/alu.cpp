@@ -1060,26 +1060,224 @@ void Alu::setFlags(bool carry, bool zero, bool negative, bool overflow)
     overflow_ = overflow;
 }
 
+namespace
+{
+// Little-endian helpers for element i of width `bytes` inside a 128-bit vector register.
+uint64_t loadLane(const VReg &r, uint64_t i, unsigned bytes)
+{
+    uint64_t v = 0;
+    for (unsigned k = 0; k < bytes; ++k)
+        v |= static_cast<uint64_t>(r[i * bytes + k]) << (8 * k);
+    return v;
+}
+
+void storeLane(VReg &r, uint64_t i, unsigned bytes, uint64_t v)
+{
+    for (unsigned k = 0; k < bytes; ++k)
+        r[i * bytes + k] = static_cast<uint8_t>((v >> (8 * k)) & 0xFF);
+}
+
+uint64_t laneMask(unsigned bytes)
+{
+    return bytes >= 8 ? ~0ULL : ((1ULL << (8 * bytes)) - 1);
+}
+
+int64_t signExtendLane(uint64_t v, unsigned bytes)
+{
+    if (bytes >= 8)
+        return static_cast<int64_t>(v);
+    const unsigned shift = 64 - 8 * bytes;
+    return static_cast<int64_t>(v << shift) >> shift;
+}
+
+bool supportedSew(unsigned sew_bytes)
+{
+    return sew_bytes == 1 || sew_bytes == 2 || sew_bytes == 4 || sew_bytes == 8;
+}
+} // namespace
+
 VReg Alu::executeVector(VecOp op, const VReg &vs2, const VReg &vs1, const VReg &old_vd,
                         uint64_t vl, unsigned sew_bytes)
 {
-    VReg result = old_vd;                       // lanes >= vl keep their old value
+    VReg result = old_vd; // lanes >= vl keep their old value (tail undisturbed)
+    if (!supportedSew(sew_bytes))
+        return result;
     const uint64_t max_lanes = result.size() / sew_bytes;
-    if (vl > max_lanes) vl = max_lanes;
+    if (vl > max_lanes)
+        vl = max_lanes;
+
+    if (op == VecOp::WREDSUMU)
+    {
+        // Widening reduction: scalar input/output are 2*SEW wide, element 0 of vs1 / vd.
+        const unsigned wbytes = 2 * sew_bytes;
+        if (vl == 0 || wbytes > 8)
+            return result; // vl = 0: no operation. SEW = 64 would need a 128-bit sum.
+        uint64_t acc = loadLane(vs1, 0, wbytes);
+        for (uint64_t i = 0; i < vl; ++i)
+            acc += loadLane(vs2, i, sew_bytes); // zero-extended
+        storeLane(result, 0, wbytes, acc & laneMask(wbytes));
+        return result;
+    }
+
+    const uint64_t mask = laneMask(sew_bytes);
+    for (uint64_t i = 0; i < vl; ++i)
+    {
+        const uint64_t a = loadLane(vs2, i, sew_bytes); // vs2 element
+        const uint64_t b = loadLane(vs1, i, sew_bytes); // vs1 element
+        uint64_t r = 0;
+        switch (op)
+        {
+        case VecOp::ADD:
+            r = a + b;
+            break;
+        case VecOp::SUB:
+            r = a - b; // vs2 - vs1
+            break;
+        case VecOp::MIN:
+            r = (signExtendLane(a, sew_bytes) < signExtendLane(b, sew_bytes)) ? a : b;
+            break;
+        case VecOp::MAX:
+            r = (signExtendLane(a, sew_bytes) > signExtendLane(b, sew_bytes)) ? a : b;
+            break;
+        case VecOp::MAXU:
+            r = (a > b) ? a : b;
+            break;
+        case VecOp::ABD: // |a - b| on unsigned elements
+            r = (a > b) ? (a - b) : (b - a);
+            break;
+        case VecOp::GRADMAG: // |gx| + |gy| on signed elements, saturated to SEW bits (unsigned)
+        {
+            if (sew_bytes > 4)
+                return result;
+            const int64_t gx = signExtendLane(a, sew_bytes);
+            const int64_t gy = signExtendLane(b, sew_bytes);
+            const uint64_t mag =
+                static_cast<uint64_t>(gx < 0 ? -gx : gx) + static_cast<uint64_t>(gy < 0 ? -gy : gy);
+            r = (mag > mask) ? mask : mag;
+            break;
+        }
+        default:
+            return result; // not a vector-vector operation
+        }
+        storeLane(result, i, sew_bytes, r & mask);
+    }
+    return result;
+}
+
+VReg Alu::executeVectorScalar(VecOp op, const VReg &vs2, uint64_t scalar, const VReg &old_vd,
+                              uint64_t vl, unsigned sew_bytes)
+{
+    VReg result = old_vd;
+    if (!supportedSew(sew_bytes))
+        return result;
+    const uint64_t max_lanes = result.size() / sew_bytes;
+    if (vl > max_lanes)
+        vl = max_lanes;
+
+    const uint64_t mask = laneMask(sew_bytes);
+    const uint64_t x = scalar & mask; // scalar truncated to SEW
+    for (uint64_t i = 0; i < vl; ++i)
+    {
+        const uint64_t a = loadLane(vs2, i, sew_bytes);
+        uint64_t r = 0;
+        switch (op)
+        {
+        case VecOp::RSUB:
+            r = x - a; // scalar - vs2
+            break;
+        case VecOp::SRL:
+            r = a >> (scalar & (8 * sew_bytes - 1)); // shift amount = low log2(SEW) bits
+            break;
+        case VecOp::MUL:
+            r = a * x;
+            break;
+        case VecOp::MACC:
+            r = x * a + loadLane(old_vd, i, sew_bytes); // vd = x*vs2 + vd
+            break;
+        case VecOp::MV:
+            r = x;
+            break;
+        default:
+            return result; // not a vector-scalar operation
+        }
+        storeLane(result, i, sew_bytes, r & mask);
+    }
+    return result;
+}
+
+uint64_t Alu::vectorSad(const VReg &vs2, const VReg &vs1, uint64_t vl, unsigned sew_bytes)
+{
+    if (sew_bytes == 0 || sew_bytes > 4)
+        return 0;
+    const uint64_t max_lanes = vs2.size() / sew_bytes;
+    if (vl > max_lanes)
+        vl = max_lanes;
+    uint64_t sum = 0;
+    for (uint64_t i = 0; i < vl; ++i)
+    {
+        const uint64_t a = loadLane(vs2, i, sew_bytes);
+        const uint64_t b = loadLane(vs1, i, sew_bytes);
+        sum += (a > b) ? (a - b) : (b - a);
+    }
+    return sum;
+}
+
+VReg Alu::executeRgb2Y(const VReg &r, const VReg &g, const VReg &b, const VReg &old_vd,
+                       uint64_t vl, unsigned sew_bytes)
+{
+    VReg result = old_vd;
+    if (sew_bytes == 0 || sew_bytes > 4)
+        return result;
+    const uint64_t max_lanes = result.size() / sew_bytes;
+    if (vl > max_lanes)
+        vl = max_lanes;
+    for (uint64_t i = 0; i < vl; ++i)
+    {
+        const uint64_t y = (77 * loadLane(r, i, sew_bytes) + 150 * loadLane(g, i, sew_bytes) +
+                            29 * loadLane(b, i, sew_bytes)) >>
+                           8;
+        storeLane(result, i, sew_bytes, y & laneMask(sew_bytes));
+    }
+    return result;
+}
+
+VReg Alu::executeConv3(const VReg &x, uint64_t coeffs, const VReg &old_vd, uint64_t vl,
+                       unsigned sew_bytes)
+{
+    VReg result = old_vd;
+    if (sew_bytes == 0 || sew_bytes > 4)
+        return result;
+    const uint64_t max_lanes = result.size() / sew_bytes;
+    if (vl > max_lanes)
+        vl = max_lanes;
+
+    const int64_t c0 = static_cast<int8_t>(coeffs & 0xFF);
+    const int64_t c1 = static_cast<int8_t>((coeffs >> 8) & 0xFF);
+    const int64_t c2 = static_cast<int8_t>((coeffs >> 16) & 0xFF);
+    const unsigned shift = static_cast<unsigned>((coeffs >> 24) & 0x1F);
+    const int64_t max_value = static_cast<int64_t>(laneMask(sew_bytes));
 
     for (uint64_t i = 0; i < vl; ++i)
     {
-        uint64_t a = 0, b = 0;                  // a from vs2, b from vs1 (little-endian)
-        for (unsigned k = 0; k < sew_bytes; ++k)
-        {
-            a |= static_cast<uint64_t>(vs2[i * sew_bytes + k]) << (8 * k);
-            b |= static_cast<uint64_t>(vs1[i * sew_bytes + k]) << (8 * k);
-        }
-        const uint64_t r = (op == VecOp::ADD) ? a + b : a - b;
-        for (unsigned k = 0; k < sew_bytes; ++k)
-            result[i * sew_bytes + k] = static_cast<uint8_t>((r >> (8 * k)) & 0xFF);
+        // zero padding at both ends of the active block [0, vl)
+        const int64_t left = (i > 0) ? static_cast<int64_t>(loadLane(x, i - 1, sew_bytes)) : 0;
+        const int64_t mid = static_cast<int64_t>(loadLane(x, i, sew_bytes));
+        const int64_t right = (i + 1 < vl) ? static_cast<int64_t>(loadLane(x, i + 1, sew_bytes)) : 0;
+        int64_t y = (c0 * left + c1 * mid + c2 * right) >> shift; // arithmetic shift
+        if (y < 0)
+            y = 0;
+        if (y > max_value)
+            y = max_value;
+        storeLane(result, i, sew_bytes, static_cast<uint64_t>(y));
     }
     return result;
+}
+
+int64_t Alu::vectorElement0Signed(const VReg &vs2, unsigned sew_bytes)
+{
+    if (!supportedSew(sew_bytes))
+        return 0;
+    return signExtendLane(loadLane(vs2, 0, sew_bytes), sew_bytes);
 }
 
 } // namespace alu

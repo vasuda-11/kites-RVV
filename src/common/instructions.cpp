@@ -194,7 +194,26 @@ std::unordered_map<Instruction, InstructionEncoding> instruction_encoding_map = 
     {Instruction::kvle8_v,  {0b0000111, -1, 0b000, -1, -1, -1}},
     {Instruction::kvle16_v, {0b0000111, -1, 0b101, -1, -1, -1}},
     {Instruction::kvse8_v,  {0b0100111, -1, 0b000, -1, -1, -1}},
-    {Instruction::kvse16_v, {0b0100111, -1, 0b101, -1, -1, -1}}
+    {Instruction::kvse16_v, {0b0100111, -1, 0b101, -1, -1, -1}},
+
+    // OPIVV (funct3=000), OPIVI (011), OPIVX (100), OPMVV (010), OPMVX (110); funct6 in 5th field
+    {Instruction::kvmin_vv,     {0b1010111, -1, 0b000, -1, 0b000101, -1}},
+    {Instruction::kvmaxu_vv,    {0b1010111, -1, 0b000, -1, 0b000110, -1}},
+    {Instruction::kvmax_vv,     {0b1010111, -1, 0b000, -1, 0b000111, -1}},
+    {Instruction::kvrsub_vx,    {0b1010111, -1, 0b100, -1, 0b000011, -1}},
+    {Instruction::kvsrl_vi,     {0b1010111, -1, 0b011, -1, 0b101000, -1}},
+    {Instruction::kvmul_vx,     {0b1010111, -1, 0b110, -1, 0b100101, -1}},
+    {Instruction::kvmacc_vx,    {0b1010111, -1, 0b110, -1, 0b101101, -1}},
+    {Instruction::kvmv_v_i,     {0b1010111, -1, 0b011, -1, 0b010111, -1}},
+    {Instruction::kvmv_x_s,     {0b1010111, -1, 0b010, -1, 0b010000, -1}},
+    {Instruction::kvwredsumu_vs,{0b1010111, -1, 0b000, -1, 0b110000, -1}},
+
+    // custom-0 (0b0001011): image-processing extension, see docs/CUSTOM_VECTOR_INSTRUCTIONS.md
+    {Instruction::kvabd,        {0b0001011, -1, 0b000, -1, 0b000000, -1}},
+    {Instruction::kvsad,        {0b0001011, -1, 0b000, -1, 0b000001, -1}},
+    {Instruction::kvgradmag,    {0b0001011, -1, 0b000, -1, 0b000010, -1}},
+    {Instruction::kvrgb2y,      {0b0001011, -1, 0b001, -1, 0b000000, -1}},
+    {Instruction::kvconv3,      {0b0001011, -1, 0b100, -1, 0b000000, -1}}
 };
 
 std::unordered_map<std::string, Instruction> instruction_string_map = {
@@ -367,8 +386,27 @@ std::unordered_map<std::string, Instruction> instruction_string_map = {
     {"vse16.v", Instruction::kvse16_v},
     {"vse32.v", Instruction::kvse32_v},
 
-    {"vadd.v", Instruction::kvadd_v},
+    {"vadd.v", Instruction::kvadd_v},   // short spelling kept as an alias
     {"vsub.v", Instruction::kvsub_v},
+    {"vadd.vv", Instruction::kvadd_v},
+    {"vsub.vv", Instruction::kvsub_v},
+
+    {"vmin.vv", Instruction::kvmin_vv},
+    {"vmaxu.vv", Instruction::kvmaxu_vv},
+    {"vmax.vv", Instruction::kvmax_vv},
+    {"vrsub.vx", Instruction::kvrsub_vx},
+    {"vsrl.vi", Instruction::kvsrl_vi},
+    {"vmul.vx", Instruction::kvmul_vx},
+    {"vmacc.vx", Instruction::kvmacc_vx},
+    {"vmv.v.i", Instruction::kvmv_v_i},
+    {"vmv.x.s", Instruction::kvmv_x_s},
+    {"vwredsumu.vs", Instruction::kvwredsumu_vs},
+
+    {"vabd", Instruction::kvabd},
+    {"vsad", Instruction::kvsad},
+    {"vrgb2y", Instruction::kvrgb2y},
+    {"vgradmag", Instruction::kvgradmag},
+    {"vconv3", Instruction::kvconv3},
 };
 
 static const std::unordered_set<std::string> valid_instructions = {
@@ -383,7 +421,10 @@ static const std::unordered_set<std::string> valid_instructions = {
     "vsetvli",
     "vle8.v", "vle16.v", "vle32.v",
     "vse8.v", "vse16.v", "vse32.v",
-    "vadd.v", "vsub.v",
+    "vadd.v", "vsub.v", "vadd.vv", "vsub.vv",
+    "vmin.vv", "vmaxu.vv", "vmax.vv", "vrsub.vx", "vsrl.vi", "vmul.vx", "vmacc.vx",
+    "vmv.v.i", "vmv.x.s", "vwredsumu.vs",
+    "vabd", "vsad", "vrgb2y", "vgradmag", "vconv3",
 
     "la", "nop", "li", "mv", "not", "neg", "negw", "sext.w", "seqz", "snez", "sltz", "sgtz", "beqz",
     "bnez", "blez", "bgez", "bltz", "bgtz", "bgt", "ble", "bgtu", "bleu", "j", "jr", "ret", "call",
@@ -464,7 +505,10 @@ static const std::unordered_set<std::string> I3TypeInstructions = {"ecall", "ebr
 
 static const std::unordered_set<std::string> VTypeIInstructions = {"vsetvli"};
 
-static const std::unordered_set<std::string> VRTypeInstructions = {"vadd.v", "vsub.v"};
+static const std::unordered_set<std::string> VRTypeInstructions = {
+    "vadd.v",  "vsub.v",  "vadd.vv", "vsub.vv",  "vmin.vv",  "vmaxu.vv",      "vmax.vv",
+    "vrsub.vx", "vsrl.vi", "vmul.vx", "vmacc.vx", "vmv.v.i", "vmv.x.s", "vwredsumu.vs",
+    "vabd", "vsad", "vrgb2y", "vgradmag", "vconv3"};
 
 static const std::unordered_set<std::string> STypeInstructions = {"sb", "sh", "sw", "sd"};
 
@@ -629,7 +673,27 @@ std::unordered_map<std::string, VTypeIInstructionEncoding> VTypeI_type_instructi
 
 std::unordered_map<std::string, VTypeRInstructionEncoding> VTypeR_type_instruction_encoding_map = {
     {"vadd.v", {0b1010111, 0b000, 0b000000}},
-    {"vsub.v", {0b1010111, 0b000, 0b000010}}
+    {"vsub.v", {0b1010111, 0b000, 0b000010}},
+    {"vadd.vv", {0b1010111, 0b000, 0b000000}},
+    {"vsub.vv", {0b1010111, 0b000, 0b000010}},
+
+    {"vmin.vv",       {0b1010111, 0b000, 0b000101}}, // OPIVV
+    {"vmaxu.vv",      {0b1010111, 0b000, 0b000110}}, // OPIVV
+    {"vmax.vv",       {0b1010111, 0b000, 0b000111}}, // OPIVV
+    {"vrsub.vx",      {0b1010111, 0b100, 0b000011}}, // OPIVX
+    {"vsrl.vi",       {0b1010111, 0b011, 0b101000}}, // OPIVI
+    {"vmul.vx",       {0b1010111, 0b110, 0b100101}}, // OPMVX
+    {"vmacc.vx",      {0b1010111, 0b110, 0b101101}}, // OPMVX
+    {"vmv.v.i",       {0b1010111, 0b011, 0b010111}}, // OPIVI (vmerge.vim with vm=1, vs2=0)
+    {"vmv.x.s",       {0b1010111, 0b010, 0b010000}}, // OPMVV (VWXUNARY0, vs1=0)
+    {"vwredsumu.vs",  {0b1010111, 0b000, 0b110000}}, // OPIVV
+
+    // custom-0 image-processing extension
+    {"vabd",          {0b0001011, 0b000, 0b000000}}, // vd, vs2, vs1
+    {"vsad",          {0b0001011, 0b000, 0b000001}}, // rd, vs2, vs1   (scalar result)
+    {"vgradmag",      {0b0001011, 0b000, 0b000010}}, // vd, vs2(gx), vs1(gy)
+    {"vrgb2y",        {0b0001011, 0b001, 0b000000}}, // vd, vs2 (R=vs2, G=vs2+1, B=vs2+2)
+    {"vconv3",        {0b0001011, 0b100, 0b000000}}  // vd, vs2, rs1 (packed coefficients)
 };
 
 std::unordered_map<std::string, STypeInstructionEncoding> S_type_instruction_encoding_map = {
@@ -876,6 +940,24 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
 
     {"vadd.v", {SyntaxType::O_VPR_C_VPR_C_VPR}},
     {"vsub.v", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vadd.vv", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vsub.vv", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vmin.vv", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vmaxu.vv", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vmax.vv", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vwredsumu.vs", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vrsub.vx", {SyntaxType::O_VPR_C_VPR_C_GPR}},
+    {"vmul.vx", {SyntaxType::O_VPR_C_VPR_C_GPR}},
+    {"vmacc.vx", {SyntaxType::O_VPR_C_GPR_C_VPR}},
+    {"vsrl.vi", {SyntaxType::O_VPR_C_VPR_C_I}},
+    {"vmv.v.i", {SyntaxType::O_VPR_C_I}},
+    {"vmv.x.s", {SyntaxType::O_GPR_C_VPR}},
+
+    {"vabd", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vgradmag", {SyntaxType::O_VPR_C_VPR_C_VPR}},
+    {"vsad", {SyntaxType::O_GPR_C_VPR_C_VPR}},
+    {"vrgb2y", {SyntaxType::O_VPR_C_VPR}},
+    {"vconv3", {SyntaxType::O_VPR_C_VPR_C_GPR}},
 
     {"fence", {SyntaxType::O}},
     {"fence_i", {SyntaxType::O}},
@@ -1272,7 +1354,14 @@ std::string getExpectedSyntaxes(const std::string &opcode)
         {SyntaxType::O_FPR_C_I_LP_GPR_RP, "<fp-reg>, <imm>(<gp-reg>)"},
         {SyntaxType::O_GPR_C_GPR_C_VTYPEI, "<gp-reg>, <gp-reg>, <vtypei>"},
         {SyntaxType::O_GPR_C_GPR_C_SEW_C_LMUL, "<gp-reg>, <gp-reg>, <sew>, <lmul>"},
-        {SyntaxType::O_VPR_C_VPR_C_VPR, "<vp-reg>, <vp-reg>, <vp-reg>"}
+        {SyntaxType::O_VPR_C_VPR_C_VPR, "<vp-reg>, <vp-reg>, <vp-reg>"},
+        {SyntaxType::O_VPR_C_VPR_C_GPR, "<vp-reg>, <vp-reg>, <gp-reg>"},
+        {SyntaxType::O_VPR_C_GPR_C_VPR, "<vp-reg>, <gp-reg>, <vp-reg>"},
+        {SyntaxType::O_VPR_C_VPR_C_I, "<vp-reg>, <vp-reg>, <uimm5>"},
+        {SyntaxType::O_VPR_C_I, "<vp-reg>, <simm5>"},
+        {SyntaxType::O_GPR_C_VPR, "<gp-reg>, <vp-reg>"},
+        {SyntaxType::O_GPR_C_VPR_C_VPR, "<gp-reg>, <vp-reg>, <vp-reg>"},
+        {SyntaxType::O_VPR_C_VPR, "<vp-reg>, <vp-reg>"}
     };
 
     std::string syntaxes;
@@ -1716,6 +1805,12 @@ std::string disassemble(uint32_t instruction)
         case 3:
             name = "fld";
             break;
+        case 0:
+            return "vle8.v " + vr(rd) + ", (" + xr(rs1) + ")";
+        case 5:
+            return "vle16.v " + vr(rd) + ", (" + xr(rs1) + ")";
+        case 6:
+            return "vle32.v " + vr(rd) + ", (" + xr(rs1) + ")";
         }
         if (!name.empty())
             return name + " " + fr(rd) + ", " + std::to_string(immI()) + "(" + xr(rs1) + ")";
@@ -1733,6 +1828,12 @@ std::string disassemble(uint32_t instruction)
         case 3:
             name = "fsd";
             break;
+        case 0:
+            return "vse8.v " + vr(rd) + ", (" + xr(rs1) + ")";
+        case 5:
+            return "vse16.v " + vr(rd) + ", (" + xr(rs1) + ")";
+        case 6:
+            return "vse32.v " + vr(rd) + ", (" + xr(rs1) + ")";
         }
         if (!name.empty())
             return name + " " + fr(rs2) + ", " + std::to_string(immS()) + "(" + xr(rs1) + ")";
@@ -1870,6 +1971,27 @@ std::string disassemble(uint32_t instruction)
 
         break;
     }
+    case 0b0001011: // custom-0: image-processing extension
+    {
+        if (((instruction >> 25) & 1) == 1)
+        {
+            if (funct3 == 0b000)
+            {
+                if (funct6 == 0b000000) return "vabd " + vr(rd) + ", " + vr(rs2) + ", " + vr(rs1);
+                if (funct6 == 0b000001) return "vsad " + xr(rd) + ", " + vr(rs2) + ", " + vr(rs1);
+                if (funct6 == 0b000010) return "vgradmag " + vr(rd) + ", " + vr(rs2) + ", " + vr(rs1);
+            }
+            else if (funct3 == 0b001 && funct6 == 0 && rs1 == 0)
+            {
+                return "vrgb2y " + vr(rd) + ", " + vr(rs2);
+            }
+            else if (funct3 == 0b100 && funct6 == 0)
+            {
+                return "vconv3 " + vr(rd) + ", " + vr(rs2) + ", " + xr(rs1);
+            }
+        }
+        break;
+    }
     case 0b1010111:
 {
     if (funct3 == 0b111 && ((instruction >> 31) & 1) == 0)
@@ -1880,10 +2002,44 @@ std::string disassemble(uint32_t instruction)
         snprintf(vtypeBuf, sizeof(vtypeBuf), "0x%03x", vtypei);
         return "vsetvli " + xr(rd) + ", " + xr(rs1) + ", " + std::string(vtypeBuf);
     }
-    if (funct3 == 0b000 && ((instruction >> 25) & 1) == 1)   // OPIVV, unmasked
+    if (((instruction >> 25) & 1) == 1) // unmasked (vm = 1) vector arithmetic
     {
-        if (funct6 == 0)  return "vadd.v " + vr(rd) + ", " + vr(rs2) + ", " + vr(rs1);
-        if (funct6 == 2)  return "vsub.v " + vr(rd) + ", " + vr(rs2) + ", " + vr(rs1);
+        const std::string vd = vr(rd), vs2 = vr(rs2), vs1 = vr(rs1);
+        if (funct3 == 0b000) // OPIVV
+        {
+            switch (funct6)
+            {
+            case 0b000000: return "vadd.vv " + vd + ", " + vs2 + ", " + vs1;
+            case 0b000010: return "vsub.vv " + vd + ", " + vs2 + ", " + vs1;
+            case 0b000101: return "vmin.vv " + vd + ", " + vs2 + ", " + vs1;
+            case 0b000110: return "vmaxu.vv " + vd + ", " + vs2 + ", " + vs1;
+            case 0b000111: return "vmax.vv " + vd + ", " + vs2 + ", " + vs1;
+            case 0b110000: return "vwredsumu.vs " + vd + ", " + vs2 + ", " + vs1;
+            default: break;
+            }
+        }
+        else if (funct3 == 0b100 && funct6 == 0b000011) // OPIVX
+        {
+            return "vrsub.vx " + vd + ", " + vs2 + ", " + xr(rs1);
+        }
+        else if (funct3 == 0b011) // OPIVI
+        {
+            if (funct6 == 0b101000)
+                return "vsrl.vi " + vd + ", " + vs2 + ", " + std::to_string(rs1);
+            if (funct6 == 0b010111 && rs2 == 0)
+                return "vmv.v.i " + vd + ", " + std::to_string(signext(rs1, 5));
+        }
+        else if (funct3 == 0b110) // OPMVX
+        {
+            if (funct6 == 0b100101)
+                return "vmul.vx " + vd + ", " + vs2 + ", " + xr(rs1);
+            if (funct6 == 0b101101)
+                return "vmacc.vx " + vd + ", " + xr(rs1) + ", " + vs2;
+        }
+        else if (funct3 == 0b010 && funct6 == 0b010000 && rs1 == 0) // OPMVV, VWXUNARY0
+        {
+            return "vmv.x.s " + xr(rd) + ", " + vs2;
+        }
     }
     break;
 }

@@ -57,6 +57,12 @@ RegisterContainer::RegisterContainer(QWidget *parent, RegisterFile *regfile)
                 }
                 else if (text == "Decimal/Float")
                 {
+                    m_registerModel->setVectorSigned(false); // vector elements unsigned
+                    m_registerModel->setDisplayBase(Base::Decimal);
+                }
+                else if (text == "Decimal/Float (signed vectors)")
+                {
+                    m_registerModel->setVectorSigned(true); // vector elements two's complement
                     m_registerModel->setDisplayBase(Base::Decimal);
                 }
             });

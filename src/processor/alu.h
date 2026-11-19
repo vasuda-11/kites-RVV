@@ -346,7 +346,17 @@ inline std::ostream &operator<<(std::ostream &os, const AluOp &op)
     return os;
 }
 
-enum class VecOp { ADD, SUB };
+/**
+ * @brief Vector integer operations supported by the single-cycle processor.
+ *
+ * .vv  (vector-vector)  : ADD, SUB, MIN, MAX, MAXU, WREDSUMU      -> Alu::executeVector
+ * .vx/.vi (vector-scalar): RSUB, SRL, MUL, MACC, MV                -> Alu::executeVectorScalar
+ */
+enum class VecOp
+{
+    ADD, SUB, MIN, MAX, MAXU, WREDSUMU, RSUB, SRL, MUL, MACC, MV, // standard RVV subset
+    ABD, GRADMAG                                                  // custom image extension (.vv)
+};
 using VReg = std::array<uint8_t, 16>;
 /**
  * @brief The alu class is responsible for performing arithmetic and logic operations.
@@ -373,8 +383,36 @@ class Alu
     [[nodiscard]] static std::pair<uint64_t, bool> execute(AluOp op, uint64_t a, uint64_t b);
 
     // TODO: check all the floating point operations
+    /// Vector-vector operation: vd[i] = vs2[i] <op> vs1[i] for i < vl (tail keeps old_vd).
+    /// WREDSUMU is a reduction: vd[0] (2*SEW wide) = vs1[0] (2*SEW wide) + sum(zext(vs2[0..vl-1])).
     [[nodiscard]] static VReg executeVector(VecOp op, const VReg &vs2, const VReg &vs1,
                                         const VReg &old_vd, uint64_t vl, unsigned sew_bytes);
+    /// Vector-scalar operation: the scalar is x[rs1] (.vx) or the 5-bit immediate (.vi).
+    /// RSUB: scalar - vs2[i]   SRL: vs2[i] >> (scalar mod SEW)   MUL: vs2[i] * scalar
+    /// MACC: scalar * vs2[i] + old_vd[i]   MV: scalar (splat)
+    [[nodiscard]] static VReg executeVectorScalar(VecOp op, const VReg &vs2, uint64_t scalar,
+                                        const VReg &old_vd, uint64_t vl, unsigned sew_bytes);
+    // ------------------- custom image-processing instructions (see docs) -------------------
+    // All of them work on the first `vl` elements of SEW = 1, 2 or 4 bytes, leave the tail of the
+    // destination untouched and never overflow silently (the overflow rule is stated per function).
+
+    /// vsad rd, vs2, vs1: sum over i < vl of |vs2[i] - vs1[i]| (unsigned elements), as an
+    /// unsigned 64-bit value that is written to x[rd]. It cannot overflow (max 4 * 2^32).
+    [[nodiscard]] static uint64_t vectorSad(const VReg &vs2, const VReg &vs1, uint64_t vl,
+                                            unsigned sew_bytes);
+    /// vrgb2y vd, vs2: vd[i] = (77*R[i] + 150*G[i] + 29*B[i]) >> 8 with R = vs2, G = vs2+1,
+    /// B = vs2+2 (unsigned elements). The result never exceeds the largest SEW-bit value.
+    [[nodiscard]] static VReg executeRgb2Y(const VReg &r, const VReg &g, const VReg &b,
+                                           const VReg &old_vd, uint64_t vl, unsigned sew_bytes);
+    /// vconv3 vd, vs2, rs1: vd[i] = clamp((c0*x[i-1] + c1*x[i] + c2*x[i+1]) >>a shift) with
+    /// zero padding outside [0, vl). x = vs2 (unsigned elements); coefficients are packed in
+    /// `coeffs`: c0 = bits 7:0, c1 = bits 15:8, c2 = bits 23:16 (signed 8-bit), shift = bits 28:24.
+    /// The result is clamped to [0, 2^SEW - 1].
+    [[nodiscard]] static VReg executeConv3(const VReg &x, uint64_t coeffs, const VReg &old_vd,
+                                           uint64_t vl, unsigned sew_bytes);
+
+    /// vmv.x.s: element 0 of the vector register, sign-extended from SEW to 64 bits.
+    [[nodiscard]] static int64_t vectorElement0Signed(const VReg &vs2, unsigned sew_bytes);
     [[nodiscard]] static std::pair<uint64_t, uint8_t>
     fpexecute(AluOp op, uint64_t ina, uint64_t inb, uint64_t inc, uint8_t rm);
 

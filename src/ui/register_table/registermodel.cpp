@@ -5,10 +5,61 @@
 #include <QDebug>
 #include <QPalette>
 #include <QByteArray>
+#include <QStringList>
 #include <cstring>
 
 namespace Kites
 {
+
+namespace
+{
+/**
+ * Decimal view of a 128-bit vector register: only the active elements, i.e. the first `vl`
+ * elements at the current SEW (both set by vsetvli), lowest element first,
+ * e.g. "[3,12,0,84]" for e8 with vl = 4 / "[5,-3,100,7]" for e32 with vl = 4.
+ * Elements are unsigned by default (pixels, counts); `showSigned` reinterprets each element as a
+ * two's-complement number (255 at e8 becomes -1).
+ */
+QString vectorDecimalString(const std::array<uint8_t, 16> &value, uint64_t vtype, uint64_t vl,
+                            bool showSigned)
+{
+    unsigned sew_bytes = 1u << ((vtype >> 3) & 0b111); // vsew: 0 -> e8, 1 -> e16, 2 -> e32, 3 -> e64
+    if (sew_bytes > 8)
+        sew_bytes = 1;
+    const uint64_t maxElements = 16 / sew_bytes; // VLEN / SEW
+    const uint64_t count = (vl < maxElements) ? vl : maxElements;
+    QStringList elements;
+    for (unsigned i = 0; i < count * sew_bytes; i += sew_bytes)
+    {
+        uint64_t raw = 0;
+        for (unsigned k = 0; k < sew_bytes; ++k)
+            raw |= static_cast<uint64_t>(value[i + k]) << (8 * k);
+        if (!showSigned)
+        {
+            elements << QString::number(static_cast<qulonglong>(raw));
+            continue;
+        }
+        qint64 signedValue = 0;
+        switch (sew_bytes)
+        {
+        case 1:
+            signedValue = static_cast<int8_t>(raw);
+            break;
+        case 2:
+            signedValue = static_cast<int16_t>(raw);
+            break;
+        case 4:
+            signedValue = static_cast<int32_t>(raw);
+            break;
+        default:
+            signedValue = static_cast<qint64>(raw);
+            break;
+        }
+        elements << QString::number(signedValue);
+    }
+    return QString("[") + elements.join(QString(",")) + QString("]");
+}
+} // namespace
 
 RegisterModel::RegisterModel(QObject *parent, RegisterFile *regfile) : QAbstractTableModel(parent)
 {
@@ -43,6 +94,13 @@ void RegisterModel::setDisplayBase(Base base)
 {
     beginResetModel();
     m_displayBase = base;
+    endResetModel();
+}
+
+void RegisterModel::setVectorSigned(bool showSigned)
+{
+    beginResetModel();
+    m_vectorSigned = showSigned;
     endResetModel();
 }
 
@@ -211,7 +269,8 @@ QVariant RegisterModel::data(const QModelIndex &index, int role) const
         }
 
         case Base::Decimal:
-            return QString("Decimal display unavailable for 128-bit vector");
+            return vectorDecimalString(value, m_currentRegisterFile->ReadCsr(0xC21),
+                                       m_currentRegisterFile->ReadCsr(0xC20), m_vectorSigned);
     }
             } // TODO : add floating point register support
 
