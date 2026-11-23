@@ -13,6 +13,7 @@
 #include "config/config.h"
 #include "ui/processor_tab/processor_designs/rv5s_processor_h_f_circuit_scene.h"
 #include "processor/alu.h"
+#include "processor/vector_decode.h"
 #include "processor/pipeline_registers.h"
 #include "processor/processor_base.h"
 #include <algorithm>
@@ -222,8 +223,9 @@ void RV5StageProcessorHF::Step()
     else
     {
         // Pipeline is free. Check for a NEW hazard using the external HDU function.
-        stalls_needed = check_data_hazard(if_id_reg_, id_ex_reg_, ex_mem_reg_,
-                                          true /* is_forwarding_enabled */);
+        stalls_needed = std::max(check_data_hazard(if_id_reg_, id_ex_reg_, ex_mem_reg_,
+                                                   true /* is_forwarding_enabled */),
+                                 vector_hazard_stalls(true));
         if (stalls_needed > 0)
         {
             // Start the stall: stalls_needed cycles total. 1 cycle is handled now.
@@ -281,6 +283,7 @@ void RV5StageProcessorHF::pipeline_execute()
     uint32_t instruction = id_ex_reg_.instruction;
     bool overflow;
     uint64_t alu_result;
+    uint64_t vec_rs1_value = 0; // forwarded scalar operand for the vector unit
 
     bool is_f_instruction = instruction_set::isFInstruction(instruction);
     bool is_d_instruction = instruction_set::isDInstruction(instruction);
@@ -348,6 +351,8 @@ void RV5StageProcessorHF::pipeline_execute()
                                                   : mem_wb_reg_.prev_alu_result;
         }
 
+        vec_rs1_value = alu_in1;
+
         // Re-apply immediate value check (must happen AFTER forwarding application)
         if (id_ex_reg_.alu_src)
         {
@@ -355,10 +360,7 @@ void RV5StageProcessorHF::pipeline_execute()
             uint8_t funct3 = (instruction >> 12) & 0x7;
 
             bool is_vector_memory =
-                ((opcode == 0x07) || (opcode == 0x27)) &&
-                (funct3 == 0b000 ||
-                 funct3 == 0b101 ||
-                 funct3 == 0b110);
+                vecdec::isVectorLoad(instruction) || vecdec::isVectorStore(instruction);
 
             if (is_vector_memory)
             {
@@ -415,6 +417,9 @@ void RV5StageProcessorHF::pipeline_execute()
 
         ex_mem_reg_.reg2_data = store_data;
     }
+
+    // RVV arithmetic / custom image instructions, with vector operand forwarding
+    execute_vector_stage(vec_rs1_value, /*forwarding=*/true, alu_result);
 
     ex_mem_reg_.prev_reg_write = ex_mem_reg_.reg_write;
     ex_mem_reg_.prev_rd = ex_mem_reg_.rd;

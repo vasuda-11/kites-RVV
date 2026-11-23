@@ -183,7 +183,8 @@ int32_t ProcessorBase::ImmGenerator(uint32_t instruction)
    case 0b0000111: // Floating-point load or vector load
     if (((instruction >> 12) & 0x7) == 0b000 ||
         ((instruction >> 12) & 0x7) == 0b101 ||
-        ((instruction >> 12) & 0x7) == 0b110)
+        ((instruction >> 12) & 0x7) == 0b110 ||
+        ((instruction >> 12) & 0x7) == 0b111)
     {
         // RVV vector load: no immediate offset
         imm = 0;
@@ -206,7 +207,8 @@ int32_t ProcessorBase::ImmGenerator(uint32_t instruction)
     case 0b0100111: // Floating-point store or vector store
     if (((instruction >> 12) & 0x7) == 0b000 ||
         ((instruction >> 12) & 0x7) == 0b101 ||
-        ((instruction >> 12) & 0x7) == 0b110)
+        ((instruction >> 12) & 0x7) == 0b110 ||
+        ((instruction >> 12) & 0x7) == 0b111)
     {
         // RVV vector store: no immediate offset
         imm = 0;

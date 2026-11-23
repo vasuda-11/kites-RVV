@@ -193,10 +193,12 @@ enum class Instruction
     kvle8_v,
     kvle16_v,
     kvle32_v,
+    kvle64_v,
 
     kvse8_v,
     kvse16_v,
     kvse32_v,
+    kvse64_v,
 
     kvadd_v,
     kvsub_v,

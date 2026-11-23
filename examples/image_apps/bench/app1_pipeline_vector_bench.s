@@ -1,0 +1,130 @@
+# Application 1: RGB -> grayscale -> smoothing -> threshold -> bright-pixel count [vector]
+# Input: 16 pixels as planar R (0x1000), G (0x1100), B (0x1200).
+# gray = (77R+150G+29B)>>8  -> 0x1301   blur = (l+2c+r)>>2 (zero padded) -> 0x1401
+# binary = blur>>7 (1 if blur>=128) -> 0x1501   x10 = number of bright pixels
+# Expected gray=[17, 33, 49, 56, 61, 72, 109, 111, 150, 151, 155, 163, 192, 214, 212, 217]
+# Expected blur=[16, 33, 46, 55, 62, 78, 100, 120, 140, 151, 156, 168, 190, 208, 213, 161]
+# Expected count=8
+.text
+li x19, 4096
+li x20, 35
+sb x20, 0(x19)
+li x20, 30
+sb x20, 1(x19)
+li x20, 43
+sb x20, 2(x19)
+li x20, 67
+sb x20, 3(x19)
+li x20, 54
+sb x20, 4(x19)
+li x20, 74
+sb x20, 5(x19)
+li x20, 93
+sb x20, 6(x19)
+li x20, 126
+sb x20, 7(x19)
+li x20, 145
+sb x20, 8(x19)
+li x20, 157
+sb x20, 9(x19)
+li x20, 143
+sb x20, 10(x19)
+li x20, 162
+sb x20, 11(x19)
+li x20, 183
+sb x20, 12(x19)
+li x20, 220
+sb x20, 13(x19)
+li x20, 212
+sb x20, 14(x19)
+li x20, 222
+sb x20, 15(x19)
+li x19, 4352
+li x20, 9
+sb x20, 0(x19)
+li x20, 31
+sb x20, 1(x19)
+li x20, 51
+sb x20, 2(x19)
+li x20, 54
+sb x20, 3(x19)
+li x20, 65
+sb x20, 4(x19)
+li x20, 69
+sb x20, 5(x19)
+li x20, 118
+sb x20, 6(x19)
+li x20, 103
+sb x20, 7(x19)
+li x20, 157
+sb x20, 8(x19)
+li x20, 151
+sb x20, 9(x19)
+li x20, 159
+sb x20, 10(x19)
+li x20, 166
+sb x20, 11(x19)
+li x20, 198
+sb x20, 12(x19)
+li x20, 215
+sb x20, 13(x19)
+li x20, 212
+sb x20, 14(x19)
+li x20, 214
+sb x20, 15(x19)
+li x19, 4608
+li x20, 17
+sb x20, 0(x19)
+li x20, 55
+sb x20, 1(x19)
+li x20, 58
+sb x20, 2(x19)
+li x20, 44
+sb x20, 3(x19)
+li x20, 65
+sb x20, 4(x19)
+li x20, 84
+sb x20, 5(x19)
+li x20, 110
+sb x20, 6(x19)
+li x20, 116
+sb x20, 7(x19)
+li x20, 128
+sb x20, 8(x19)
+li x20, 140
+sb x20, 9(x19)
+li x20, 169
+sb x20, 10(x19)
+li x20, 157
+sb x20, 11(x19)
+li x20, 189
+sb x20, 12(x19)
+li x20, 199
+sb x20, 13(x19)
+li x20, 214
+sb x20, 14(x19)
+li x20, 228
+sb x20, 15(x19)
+li x5, 16
+vsetvli x6, x5, e8, m1
+li x19, 4096
+vle8.v v2, (x19)
+li x19, 4352
+vle8.v v3, (x19)
+li x19, 4608
+vle8.v v4, (x19)
+vrgb2y v5, v2
+li x7, 33620481
+vconv3 v6, v5, x7
+vsrl.vi v7, v6, 7
+li x19, 4865
+vse8.v v5, (x19)
+li x19, 5121
+vse8.v v6, (x19)
+li x19, 5377
+vse8.v v7, (x19)
+vmv.v.i v8, 0
+vwredsumu.vs v9, v7, v8
+li x5, 1
+vsetvli x6, x5, e16, m1
+vmv.x.s x10, v9

@@ -189,6 +189,8 @@ std::unordered_map<Instruction, InstructionEncoding> instruction_encoding_map = 
     {Instruction::kvsetvli, {0b1010111, -1, 0b111, -1, -1, -1}},
     {Instruction::kvle32_v,{0b0000111,-1,0b110,-1,-1,-1}},
     {Instruction::kvse32_v,{0b0100111,-1,0b110,-1,-1,-1}},
+    {Instruction::kvle64_v, {0b0000111, -1, 0b111, -1, -1, -1}},
+    {Instruction::kvse64_v, {0b0100111, -1, 0b111, -1, -1, -1}},
     {Instruction::kvadd_v,  {0b1010111, -1, 0b000, -1, 0b000000, -1}},
     {Instruction::kvsub_v,  {0b1010111, -1, 0b000, -1, 0b000010, -1}},
     {Instruction::kvle8_v,  {0b0000111, -1, 0b000, -1, -1, -1}},
@@ -381,10 +383,12 @@ std::unordered_map<std::string, Instruction> instruction_string_map = {
     {"vle8.v", Instruction::kvle8_v},
     {"vle16.v", Instruction::kvle16_v},
     {"vle32.v", Instruction::kvle32_v},
+    {"vle64.v", Instruction::kvle64_v},
 
     {"vse8.v", Instruction::kvse8_v},
     {"vse16.v", Instruction::kvse16_v},
     {"vse32.v", Instruction::kvse32_v},
+    {"vse64.v", Instruction::kvse64_v},
 
     {"vadd.v", Instruction::kvadd_v},   // short spelling kept as an alias
     {"vsub.v", Instruction::kvsub_v},
@@ -419,8 +423,8 @@ static const std::unordered_set<std::string> valid_instructions = {
 
     // RVV
     "vsetvli",
-    "vle8.v", "vle16.v", "vle32.v",
-    "vse8.v", "vse16.v", "vse32.v",
+    "vle8.v", "vle16.v", "vle32.v", "vle64.v",
+    "vse8.v", "vse16.v", "vse32.v", "vse64.v",
     "vadd.v", "vsub.v", "vadd.vv", "vsub.vv",
     "vmin.vv", "vmaxu.vv", "vmax.vv", "vrsub.vx", "vsrl.vi", "vmul.vx", "vmacc.vx",
     "vmv.v.i", "vmv.x.s", "vwredsumu.vs",
@@ -933,10 +937,12 @@ std::unordered_map<std::string, std::vector<SyntaxType>> instruction_syntax_map 
     {"vle8.v",  {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vle16.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vle32.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
+    {"vle64.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
 
     {"vse8.v",  {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vse16.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
     {"vse32.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
+    {"vse64.v", {SyntaxType::O_VEC_C_LP_GPR_RP}},
 
     {"vadd.v", {SyntaxType::O_VPR_C_VPR_C_VPR}},
     {"vsub.v", {SyntaxType::O_VPR_C_VPR_C_VPR}},
@@ -1811,6 +1817,8 @@ std::string disassemble(uint32_t instruction)
             return "vle16.v " + vr(rd) + ", (" + xr(rs1) + ")";
         case 6:
             return "vle32.v " + vr(rd) + ", (" + xr(rs1) + ")";
+        case 7:
+            return "vle64.v " + vr(rd) + ", (" + xr(rs1) + ")";
         }
         if (!name.empty())
             return name + " " + fr(rd) + ", " + std::to_string(immI()) + "(" + xr(rs1) + ")";
@@ -1834,6 +1842,8 @@ std::string disassemble(uint32_t instruction)
             return "vse16.v " + vr(rd) + ", (" + xr(rs1) + ")";
         case 6:
             return "vse32.v " + vr(rd) + ", (" + xr(rs1) + ")";
+        case 7:
+            return "vse64.v " + vr(rd) + ", (" + xr(rs1) + ")";
         }
         if (!name.empty())
             return name + " " + fr(rs2) + ", " + std::to_string(immS()) + "(" + xr(rs1) + ")";

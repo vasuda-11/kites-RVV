@@ -1147,12 +1147,14 @@ VReg Alu::executeVector(VecOp op, const VReg &vs2, const VReg &vs1, const VReg &
             break;
         case VecOp::GRADMAG: // |gx| + |gy| on signed elements, saturated to SEW bits (unsigned)
         {
-            if (sew_bytes > 4)
-                return result;
+            // |x| computed in unsigned arithmetic so that INT64_MIN (SEW=64) does not overflow
             const int64_t gx = signExtendLane(a, sew_bytes);
             const int64_t gy = signExtendLane(b, sew_bytes);
-            const uint64_t mag =
-                static_cast<uint64_t>(gx < 0 ? -gx : gx) + static_cast<uint64_t>(gy < 0 ? -gy : gy);
+            const uint64_t ax = gx < 0 ? (0 - static_cast<uint64_t>(gx)) : static_cast<uint64_t>(gx);
+            const uint64_t ay = gy < 0 ? (0 - static_cast<uint64_t>(gy)) : static_cast<uint64_t>(gy);
+            uint64_t mag = 0;
+            if (__builtin_add_overflow(ax, ay, &mag))
+                mag = UINT64_MAX; // 64-bit sum overflowed: saturate
             r = (mag > mask) ? mask : mag;
             break;
         }
@@ -1207,7 +1209,7 @@ VReg Alu::executeVectorScalar(VecOp op, const VReg &vs2, uint64_t scalar, const 
 
 uint64_t Alu::vectorSad(const VReg &vs2, const VReg &vs1, uint64_t vl, unsigned sew_bytes)
 {
-    if (sew_bytes == 0 || sew_bytes > 4)
+    if (!supportedSew(sew_bytes))
         return 0;
     const uint64_t max_lanes = vs2.size() / sew_bytes;
     if (vl > max_lanes)
@@ -1226,16 +1228,19 @@ VReg Alu::executeRgb2Y(const VReg &r, const VReg &g, const VReg &b, const VReg &
                        uint64_t vl, unsigned sew_bytes)
 {
     VReg result = old_vd;
-    if (sew_bytes == 0 || sew_bytes > 4)
+    if (!supportedSew(sew_bytes))
         return result;
     const uint64_t max_lanes = result.size() / sew_bytes;
     if (vl > max_lanes)
         vl = max_lanes;
     for (uint64_t i = 0; i < vl; ++i)
     {
-        const uint64_t y = (77 * loadLane(r, i, sew_bytes) + 150 * loadLane(g, i, sew_bytes) +
-                            29 * loadLane(b, i, sew_bytes)) >>
-                           8;
+        // 128-bit intermediate: at SEW=64 the weighted sum (up to 256 * 2^64) does not fit in 64 bits
+        const unsigned __int128 sum =
+            static_cast<unsigned __int128>(77) * loadLane(r, i, sew_bytes) +
+            static_cast<unsigned __int128>(150) * loadLane(g, i, sew_bytes) +
+            static_cast<unsigned __int128>(29) * loadLane(b, i, sew_bytes);
+        const uint64_t y = static_cast<uint64_t>(sum >> 8);
         storeLane(result, i, sew_bytes, y & laneMask(sew_bytes));
     }
     return result;
@@ -1245,7 +1250,7 @@ VReg Alu::executeConv3(const VReg &x, uint64_t coeffs, const VReg &old_vd, uint6
                        unsigned sew_bytes)
 {
     VReg result = old_vd;
-    if (sew_bytes == 0 || sew_bytes > 4)
+    if (!supportedSew(sew_bytes))
         return result;
     const uint64_t max_lanes = result.size() / sew_bytes;
     if (vl > max_lanes)
@@ -1255,15 +1260,17 @@ VReg Alu::executeConv3(const VReg &x, uint64_t coeffs, const VReg &old_vd, uint6
     const int64_t c1 = static_cast<int8_t>((coeffs >> 8) & 0xFF);
     const int64_t c2 = static_cast<int8_t>((coeffs >> 16) & 0xFF);
     const unsigned shift = static_cast<unsigned>((coeffs >> 24) & 0x1F);
-    const int64_t max_value = static_cast<int64_t>(laneMask(sew_bytes));
+    // 128-bit signed arithmetic so SEW=64 pixels (up to 2^64-1) cannot overflow
+    const __int128 max_value = static_cast<__int128>(laneMask(sew_bytes));
 
     for (uint64_t i = 0; i < vl; ++i)
     {
         // zero padding at both ends of the active block [0, vl)
-        const int64_t left = (i > 0) ? static_cast<int64_t>(loadLane(x, i - 1, sew_bytes)) : 0;
-        const int64_t mid = static_cast<int64_t>(loadLane(x, i, sew_bytes));
-        const int64_t right = (i + 1 < vl) ? static_cast<int64_t>(loadLane(x, i + 1, sew_bytes)) : 0;
-        int64_t y = (c0 * left + c1 * mid + c2 * right) >> shift; // arithmetic shift
+        const __int128 left = (i > 0) ? static_cast<__int128>(loadLane(x, i - 1, sew_bytes)) : 0;
+        const __int128 mid = static_cast<__int128>(loadLane(x, i, sew_bytes));
+        const __int128 right =
+            (i + 1 < vl) ? static_cast<__int128>(loadLane(x, i + 1, sew_bytes)) : 0;
+        __int128 y = (c0 * left + c1 * mid + c2 * right) >> shift; // arithmetic shift
         if (y < 0)
             y = 0;
         if (y > max_value)

@@ -7,6 +7,7 @@
 #ifndef CODE_GENERATOR_H
 #define CODE_GENERATOR_H
 
+#include "common/instructions.h"
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -73,9 +74,30 @@ struct ICUnit
 
         // 2. operands
         bool first = true;
-        emit_if_filled(unit.rd, first);
-        emit_if_filled(unit.rs1, first);
-        emit_if_filled(unit.rs2, first);
+        const std::string op = unit.opcode.data();
+        if (op.rfind("vle", 0) == 0 || (op.rfind("vse", 0) == 0 && op != "vsetvli"))
+        {
+            // vector load/store: vd, (rs1)
+            emit_if_filled(unit.rd, first);
+            if (unit.rs1[0] != '\0')
+            {
+                os << (first ? " (" : ", (") << unit.rs1.data() << ")";
+                first = false;
+            }
+        }
+        else if (instruction_set::isValidVTypeRInstruction(op) && op != "vmacc.vx")
+        {
+            // vector arithmetic: source order is "vd, vs2, vs1/rs1" (vs2 is stored in rs2)
+            emit_if_filled(unit.rd, first);
+            emit_if_filled(unit.rs2, first);
+            emit_if_filled(unit.rs1, first);
+        }
+        else
+        {
+            emit_if_filled(unit.rd, first);
+            emit_if_filled(unit.rs1, first);
+            emit_if_filled(unit.rs2, first);
+        }
         emit_if_filled(unit.rs3, first);
 
         // 3. immediates (33‑byte array so treat separately)

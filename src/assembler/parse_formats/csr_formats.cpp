@@ -142,10 +142,12 @@ bool Parser::parse_O_GPR_C_GPR_C_SEW_C_LMUL()
             vsew = 1;
         else if (sew_token == "e32")
             vsew = 2;
+        else if (sew_token == "e64")
+            vsew = 3;
         else
         {
             recordError(ParseError(peekToken(5).line_number,
-                                   "Unsupported SEW. Expected e8, e16 or e32"));
+                                   "Unsupported SEW. Expected e8, e16, e32 or e64"));
             skipCurrentLine();
             return true;
         }

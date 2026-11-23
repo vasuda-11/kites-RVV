@@ -8,6 +8,7 @@
  * * @author Atharva and Harshit
  */
 #include "processor/rv5s/rv5s_processor_nh_f.h"
+#include "processor/vector_decode.h"
 #include "common/instructions.h"
 #include "config/config.h"
 #include "ui/processor_tab/processor_designs/rv5s_processor_nh_f_circuit_scene.h"
@@ -210,21 +211,13 @@ void RV5StageProcessorNHF::pipeline_execute()
     uint8_t opcode = instruction & 0x7F;
     uint8_t funct3 = (instruction >> 12) & 0x7;
 
-    const bool is_vector_load =
-        (opcode == 0x07) &&
-        (funct3 == 0b000 ||
-        funct3 == 0b101 ||
-        funct3 == 0b110);
-
-    const bool is_vector_store =
-        (opcode == 0x27) &&
-        (funct3 == 0b000 ||
-        funct3 == 0b101 ||
-        funct3 == 0b110);
+    const bool is_vector_load = vecdec::isVectorLoad(instruction);
+    const bool is_vector_store = vecdec::isVectorStore(instruction);
     // Existing code continues...
     alu::AluOp alu_operation = control_unit_.GetAluSignal(instruction, id_ex_reg_.alu_op > 0);
     bool overflow;
     uint64_t alu_result;
+    uint64_t vec_rs1_value = 0; // forwarded scalar operand for the vector unit
 
     bool is_vsetvli = false;
     uint64_t new_vl = 0;
@@ -313,6 +306,8 @@ void RV5StageProcessorNHF::pipeline_execute()
                                                   : mem_wb_reg_.prev_alu_result;
         }
 
+        vec_rs1_value = alu_in1;
+
         // Re-apply immediate value check after forwarding for ALU_B if needed
         if (id_ex_reg_.alu_src && id_ex_reg_.alu_op != 0)
         {
@@ -373,6 +368,10 @@ else
         }
         ex_mem_reg_.reg2_data = store_data;
     }
+
+    // RVV arithmetic / custom image instructions (with vector operand forwarding; no hazard
+    // detection, so a vector load-use dependency reads stale data like the scalar case)
+    execute_vector_stage(vec_rs1_value, /*forwarding=*/true, alu_result);
 
     ex_mem_reg_.prev_reg_write = ex_mem_reg_.reg_write;
     ex_mem_reg_.prev_rd = ex_mem_reg_.rd;

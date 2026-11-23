@@ -227,7 +227,7 @@ VectorArithDecode decodeVectorArith(uint32_t inst)
     if (opcode == 0b0001011) // custom-0: image-processing extension
     {
         if (funct3 == 0b000)
-        {
+        { 
             if (funct6 == 0b000000)
                 set(alu::VecOp::ABD, VectorForm::VectorVector); // vabd
             else if (funct6 == 0b000001)
@@ -831,6 +831,10 @@ void RVSSProcessor::WriteMemoryVector()
             element_size = 4; // e32
             break;
 
+        case 0b111:
+            element_size = 8; // e64
+            break;
+
         default:
             return;
     }
@@ -855,7 +859,7 @@ void RVSSProcessor::WriteMemoryVector()
                 static_cast<uint64_t>(execution_result_)
                 + i * element_size;
 
-            uint32_t value = 0;
+            uint64_t value = 0;
 
             if (element_size == 1)
             {
@@ -865,9 +869,13 @@ void RVSSProcessor::WriteMemoryVector()
             {
                 value = memory_controller_.readHalfWord(address);
             }
-            else
+            else if (element_size == 4)
             {
                 value = memory_controller_.readWord(address);
+            }
+            else
+            {
+                value = memory_controller_.readDoubleWord(address);
             }
 
             // Convert the element into little-endian bytes.
@@ -900,7 +908,7 @@ void RVSSProcessor::WriteMemoryVector()
             std::vector<uint8_t> old_bytes;
             std::vector<uint8_t> new_bytes;
 
-            uint32_t value = 0;
+            uint64_t value = 0;
 
             // Assemble element from little-endian bytes.
             for (uint64_t byte = 0; byte < element_size; ++byte)
@@ -909,7 +917,7 @@ void RVSSProcessor::WriteMemoryVector()
                     memory_controller_.peekByte(address + byte)
                 );
 
-                value |= static_cast<uint32_t>(
+                value |= static_cast<uint64_t>(
                     vector_data[i * element_size + byte]
                 ) << (byte * 8);
             }
@@ -926,9 +934,13 @@ void RVSSProcessor::WriteMemoryVector()
                     address, static_cast<uint16_t>(value)
                 );
             }
+            else if (element_size == 4)
+            {
+                memory_controller_.writeWord(address, static_cast<uint32_t>(value));
+            }
             else
             {
-                memory_controller_.writeWord(address, value);
+                memory_controller_.writeDoubleWord(address, value);
             }
 
             for (uint64_t byte = 0; byte < element_size; ++byte)
@@ -964,7 +976,8 @@ void RVSSProcessor::WriteMemory()
     if ((opcode == 0x07 || opcode == 0x27) &&
     (funct3 == 0b000 ||
      funct3 == 0b101 ||
-     funct3 == 0b110))
+     funct3 == 0b110 ||
+     funct3 == 0b111))
     {
         WriteMemoryVector();
         return;
@@ -1218,7 +1231,8 @@ void RVSSProcessor::WriteBack()
     if (opcode == 0x07 &&
     (funct3 == 0b000 ||
      funct3 == 0b101 ||
-     funct3 == 0b110))
+     funct3 == 0b110 ||
+     funct3 == 0b111))
     {
         const auto old_value = registers_.ReadVpr(rd);
 
@@ -1238,7 +1252,8 @@ void RVSSProcessor::WriteBack()
 if (opcode == 0x27 &&
         (funct3 == 0b000 ||
          funct3 == 0b101 ||
-         funct3 == 0b110))
+         funct3 == 0b110 ||
+         funct3 == 0b111))
 {
     return;
 }

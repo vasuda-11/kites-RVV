@@ -6,6 +6,7 @@
 #include "processor/rv5s/rv5s_control_unit.h"
 #include "common/instructions.h" // For instruction encoding maps if needed
 #include "processor/alu.h"
+#include "processor/vector_decode.h"
 
 #include <cstdint>
 
@@ -84,9 +85,23 @@ void RV5SControlUnit::SetControlSignals(uint32_t instruction)
         {
             reg_write_ = true;
         }
+        // vmv.x.s writes a scalar register; the other vector arithmetic forms write a vector
+        // register, which is handled by the vector write-back path (reg_write_ stays false).
+        else if (vecdec::writesGpr(vecdec::decodeVectorArith(instruction)))
+        {
+            reg_write_ = true;
+        }
 
         break;
     }
+
+    case 0b0001011: // custom-0: vabd / vsad / vgradmag / vrgb2y / vconv3
+        // vsad writes a scalar register (reduction); the others write a vector register.
+        if (vecdec::writesGpr(vecdec::decodeVectorArith(instruction)))
+        {
+            reg_write_ = true;
+        }
+        break;
 
     // F and D Extensions
  
@@ -103,7 +118,8 @@ case 0b0000111: // FP loads and RVV vector loads
     // Vector loads do not write to the integer register file.
     if (funct3 == 0b000 ||
         funct3 == 0b101 ||
-        funct3 == 0b110)
+        funct3 == 0b110 ||
+        funct3 == 0b111)
     {
         reg_write_ = false;
     }
@@ -120,8 +136,8 @@ case 0b0000111: // FP loads and RVV vector loads
     {
     uint8_t funct3 = (instruction >> 12) & 0b111;
 
-    // RVV vse32.v uses funct3 = 110.
-    if (funct3 == 0b110)
+    // RVV vse8/16/32/64.v use funct3 = 000/101/110/111.
+    if (funct3 == 0b000 || funct3 == 0b101 || funct3 == 0b110 || funct3 == 0b111)
     {
         // Vector store
         alu_src_ = true;
@@ -207,8 +223,9 @@ alu::AluOp RV5SControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
                 return alu::AluOp::AND; // ANDI
             case 0b001:
                 return alu::AluOp::SLL; // SLLI
-            case 0b101:                  // For SRAI/SRLI, we need to check funct7
-                if (funct7 == 0b0100000)
+            case 0b101:                  // For SRAI/SRLI, we need to check bit 30 (RV64: shamt is 6
+                                         // bits wide, so bit 25 of funct7 belongs to the shift amount)
+                if ((funct7 & 0b1111110) == 0b0100000)
                     return alu::AluOp::SRA; // SRAI
                 return alu::AluOp::SRL;     // SRLI
             default:

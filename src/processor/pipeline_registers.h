@@ -71,6 +71,13 @@ struct ID_EX_Register
 
     uint8_t alu_op {0};      // Hint for the ALU Control Unit
 
+    // --- Vector operands read in Decode (RVV arithmetic + custom image instructions) ---
+    std::array<uint8_t, 16> vs1_data {};   // vs1 (field 19:15)
+    std::array<uint8_t, 16> vs2_data {};   // vs2 (field 24:20)  / R plane for vrgb2y
+    std::array<uint8_t, 16> vs2b_data {};  // vs2+1              / G plane for vrgb2y
+    std::array<uint8_t, 16> vs2c_data {};  // vs2+2              / B plane for vrgb2y
+    std::array<uint8_t, 16> vd_old_data {};// old vd (tail-undisturbed merge, vmacc accumulator)
+
     void reset()
     {
           // Resetting injects a "bubble"
@@ -81,6 +88,11 @@ struct ID_EX_Register
         instruction = NOP;
         reg_write   = freg_write = mem_to_reg = mem_read = mem_write = branch = alu_src = false;
         alu_op      = 0;
+        vs1_data.fill(0);
+        vs2_data.fill(0);
+        vs2b_data.fill(0);
+        vs2c_data.fill(0);
+        vd_old_data.fill(0);
     }
 };
 
@@ -100,6 +112,15 @@ struct EX_MEM_Register
     bool is_vsetvli {false};
     uint64_t new_vl {0};
     uint64_t new_vtype {0};
+
+    // --- Vector register results (vector ALU ops) / destination info (vector loads) ---
+    bool    vreg_write      {false};  // instruction writes a vector register (ALU op or load)
+    bool    vload           {false};  // vector load: data only exists after MEM (no EX forwarding)
+    uint8_t vrd             {0};
+    std::array<uint8_t, 16> vector_result {};  // vector ALU result (valid when !vload)
+    bool    prev_vreg_write {false};  // previous cycle's vreg_write (for the hazard unit)
+    uint8_t prev_vrd        {0};
+    bool    prev_vload      {false};
 
     // --- FPR Results ---
     uint64_t f_alu_result {0};  // FPR Write Data (F-ALU Result, Conversions)
@@ -155,6 +176,14 @@ struct EX_MEM_Register
         is_vsetvli = false;
         new_vl = 0;
         new_vtype = 0;
+
+        vreg_write = false;
+        vload = false;
+        vrd = 0;
+        vector_result.fill(0);
+        prev_vreg_write = false;
+        prev_vrd = 0;
+        prev_vload = false;
     }
 };
 
@@ -176,7 +205,13 @@ struct MEM_WB_Register
     // --- Vector load result passed to Writeback ---
     bool is_vector_load {false};
     uint8_t vrd {0};
-    std::array<uint8_t, 16> vector_memory_data {};
+    std::array<uint8_t, 16> vector_memory_data {};  // vector load data OR vector ALU result
+    bool vreg_write {false};                        // WB writes vector_memory_data into v[vrd]
+
+    // Previous instruction's vector write (for EX-stage forwarding, mirrors the GPR prev_* fields)
+    bool    prev_vreg_write {false};
+    uint8_t prev_vrd {0};
+    std::array<uint8_t, 16> prev_vector_data {};
 
     uint64_t prev_memory_data {0};  // Previous Memory data (for forwarding)
     uint8_t  prev_rd          {0};  // Previous GPR Destination register index
@@ -232,6 +267,10 @@ struct MEM_WB_Register
         is_vector_load = false;
         vrd = 0;
         vector_memory_data.fill(0);
+        vreg_write = false;
+        prev_vreg_write = false;
+        prev_vrd = 0;
+        prev_vector_data.fill(0);
     }
 };
 }// namespace Kites

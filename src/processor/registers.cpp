@@ -115,8 +115,8 @@ bool RegisterFile::CalculateVectorConfig(
     // Support only LMUL=1.
     const bool valid_lmul = (vlmul == 0);
 
-    // Support SEW=8, 16 and 32.
-    const bool valid_sew = (vsew <= 2);
+    // Support SEW=8, 16, 32 and 64.
+    const bool valid_sew = (vsew <= 3);
 
     if (reserved_bits != 0 || !valid_lmul || !valid_sew)
     {

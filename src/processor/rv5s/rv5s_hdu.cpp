@@ -12,6 +12,7 @@
 
 
 #include "processor/pipeline_registers.h"
+#include "processor/vector_decode.h"
 
 namespace Kites
 {
@@ -41,6 +42,17 @@ int check_data_hazard(const IF_ID_Register &if_id_reg, const ID_EX_Register &id_
         // vsetvli has no rs2: bits 24:20 belong to vtypei.
     if ((instruction & 0x7F) == 0x57 && ((instruction >> 12) & 0x7) == 0x7)
         if_id_rs2 = 0;
+    // Vector arithmetic / custom instructions: bits 24:20 and 19:15 name vector registers (or an
+    // immediate); only the .vx / vconv3 forms read a scalar register, and that is rs1.
+    {
+        const auto vdec = Kites::vecdec::decodeVectorArith(instruction);
+        if (vdec.valid)
+        {
+            if_id_rs2 = 0;
+            if (!Kites::vecdec::readsGprRs1(vdec))
+                if_id_rs1 = 0;
+        }
+    }
 
     // FPR Source Registers (frs1/frs2/frs3 fields)
     // Note: F-type instructions reuse the rs1/rs2 bit-fields for frs1/frs2

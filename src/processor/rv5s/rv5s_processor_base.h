@@ -85,6 +85,17 @@ class RV5StageVM_Base : public ProcessorBase
 
     void pipeline_decode();
 
+    // --- RVV / custom image instructions in the pipeline ---
+    // Reads the vector source registers into ID/EX (called from pipeline_decode).
+    void read_vector_operands(uint32_t instruction);
+    // Executes a vector arithmetic / custom instruction held in ID/EX and latches the vector
+    // fields of EX/MEM. Must be called exactly once per cycle, after operand forwarding and
+    // before the variant overwrites the other EX/MEM fields. `rs1_value` is the (forwarded)
+    // scalar operand, `alu_result` is overwritten for vmv.x.s / vsad (scalar results).
+    void execute_vector_stage(uint64_t rs1_value, bool forwarding, uint64_t &alu_result);
+    // Stalls (0..2) the instruction in IF/ID needs because of vector register dependencies.
+    int vector_hazard_stalls(bool forwarding) const;
+
     virtual void pipeline_execute() = 0;
     virtual uint64_t pipeline_execute_float() = 0;
     virtual uint64_t pipeline_execute_double() = 0;

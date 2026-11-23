@@ -203,6 +203,7 @@ void DumpRegisters(const std::filesystem::path &filename, RegisterFile &register
 
     std::vector<uint64_t> gp_registers = register_file.GetGprValues();
     std::vector<uint64_t> fp_registers = register_file.GetFprValues();
+    auto vec_registers = register_file.GetVprValues();
 
     std::ofstream file(filename);
     if (!file.is_open())
@@ -271,22 +272,33 @@ void DumpRegisters(const std::filesystem::path &filename, RegisterFile &register
         }
         file << "\n";
     }
-    file << "    }\n";
-    // file << "    },\n";
+   
+file << "    },\n";
+file << "    \"vec_registers\": {\n";
 
-    // file << "    \"vec_registers\": {\n";
-    // for (size_t i = 0; i < gp_registers.size(); ++i) {
-    //     file << "        \"x" << i << "\": \"0x"
-    //          << std::hex << std::setw(16) << std::setfill('0') << gp_registers[i] << std::setw(0)
-    //          << std::dec << "\"";
-    //     if (i != gp_registers.size() - 1) {
-    //         file << ",";
-    //     }
-    //     file << "\n";
-    // }
-    // file << "    }\n";
+for (size_t i = 0; i < vec_registers.size(); ++i)
+{
+    file << "        \"v" << i << "\": \"0x";
 
-    file << "}\n";
+    for (size_t j = 0; j < vec_registers[i].size(); ++j)
+    {
+        file << std::hex << std::setw(2) << std::setfill('0')
+             << static_cast<unsigned int>(vec_registers[i][j]);
+    }
+
+    file << std::dec << std::setfill(' ') << "\"";
+
+    if (i != vec_registers.size() - 1)
+    {
+        file << ",";
+    }
+
+    file << "\n";
+}
+
+file << "    }\n";
+file << "}\n";
+
 
     file.close();
 }

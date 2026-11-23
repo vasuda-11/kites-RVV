@@ -299,7 +299,8 @@ uint32_t generateVectorMemoryMachineCode(const ICUnit &block)
     const bool isLoad =
         opcode == "vle8.v" ||
         opcode == "vle16.v" ||
-        opcode == "vle32.v";
+        opcode == "vle32.v" ||
+        opcode == "vle64.v";
 
     uint32_t funct3;
 
@@ -314,6 +315,10 @@ uint32_t generateVectorMemoryMachineCode(const ICUnit &block)
     else if (opcode == "vle32.v" || opcode == "vse32.v")
     {
         funct3 = 0b110;
+    }
+    else if (opcode == "vle64.v" || opcode == "vse64.v")
+    {
+        funct3 = 0b111;
     }
     else
     {
@@ -541,7 +546,7 @@ generateMachineCode(const std::vector<std::pair<ICUnit, bool>> &IntermediateCode
         {
             code = generateVsetvliMachineCode(block);
         }
-        else if (block.getOpcode() == "vle8.v"  ||block.getOpcode() == "vle16.v" ||block.getOpcode() == "vle32.v" ||block.getOpcode() == "vse8.v"  ||block.getOpcode() == "vse16.v" ||block.getOpcode() == "vse32.v")
+        else if (block.getOpcode() == "vle8.v"  ||block.getOpcode() == "vle16.v" ||block.getOpcode() == "vle32.v" ||block.getOpcode() == "vle64.v" ||block.getOpcode() == "vse64.v" ||block.getOpcode() == "vse8.v"  ||block.getOpcode() == "vse16.v" ||block.getOpcode() == "vse32.v")
         {
             code = generateVectorMemoryMachineCode(block);
         }

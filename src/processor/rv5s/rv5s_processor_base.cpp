@@ -1,6 +1,7 @@
 #include "common/debug_colors.h"
 #include "common/instructions.h"
 #include "processor/rv5s/rv5s_processor_base.h"
+#include "processor/vector_decode.h"
 #include <thread>
 #include <algorithm>
 
@@ -231,6 +232,8 @@ void RV5StageVM_Base::pipeline_decode()
     id_ex_reg_.mem_write  = control_unit_.GetMemWrite();
     id_ex_reg_.mem_to_reg = control_unit_.GetMemToReg();
     id_ex_reg_.alu_op     = control_unit_.GetAluOp();
+
+    read_vector_operands(instruction);
 }
 
 void RV5StageVM_Base::memory_writeback()
@@ -437,6 +440,10 @@ void RV5StageVM_Base::pipeline_memory()
     mem_wb_reg_.prev_mem_to_reg  = mem_wb_reg_.mem_to_reg;
     mem_wb_reg_.prev_reg_write   = mem_wb_reg_.reg_write;
     mem_wb_reg_.prev_memory_data = mem_wb_reg_.memory_data;
+    // Vector write of the instruction that just left WB (vector EX forwarding, distance 2)
+    mem_wb_reg_.prev_vreg_write  = mem_wb_reg_.vreg_write;
+    mem_wb_reg_.prev_vrd         = mem_wb_reg_.vrd;
+    mem_wb_reg_.prev_vector_data = mem_wb_reg_.vector_memory_data;
     // Save FPR prev fields for forwarding (mirrors GPR prev fields above)
     mem_wb_reg_.prev_frd           = mem_wb_reg_.frd;
     mem_wb_reg_.prev_f_alu_result  = mem_wb_reg_.f_alu_result;
@@ -458,12 +465,18 @@ void RV5StageVM_Base::pipeline_memory()
     uint8_t opcode = ex_mem_reg_.instruction & 0b1111111;
     uint8_t funct3 = (ex_mem_reg_.instruction >> 12) & 0b111;
 
-    mem_wb_reg_.is_vector_load =
-    (opcode == 0b0000111 &&(funct3 == 0b000 ||funct3 == 0b101 ||funct3 == 0b110));
+    mem_wb_reg_.is_vector_load = vecdec::isVectorLoad(ex_mem_reg_.instruction);
 
     mem_wb_reg_.vrd = (ex_mem_reg_.instruction >> 7) & 0b11111;
 
     mem_wb_reg_.vector_memory_data.fill(0);
+    // Vector ALU result (computed in EX) travels to WB; vector loads fill the data below in MEM.
+    mem_wb_reg_.vreg_write = ex_mem_reg_.vreg_write;
+    if (ex_mem_reg_.vreg_write && !ex_mem_reg_.vload)
+    {
+        mem_wb_reg_.vector_memory_data = ex_mem_reg_.vector_result;
+        mem_wb_reg_.vrd = ex_mem_reg_.vrd;
+    }
     // Latch FPR fields from EX/MEM
     mem_wb_reg_.frd          = ex_mem_reg_.frd;
     mem_wb_reg_.f_alu_result = ex_mem_reg_.f_alu_result;
@@ -486,25 +499,8 @@ void RV5StageVM_Base::pipeline_memory()
             uint8_t funct3 =
                 (mem_wb_reg_.instruction >> 12) & 0b111;
 
-            uint32_t element_size;
-
-            if (funct3 == 0b000)
-            {
-                element_size = 1;  // EEW = 8
-            }
-            else if (funct3 == 0b101)
-            {
-                element_size = 2;  // EEW = 16
-            }
-            else if (funct3 == 0b110)
-            {
-                element_size = 4;  // EEW = 32
-            }
-            else
-            {
-                qDebug() << "Unsupported vector load funct3:" << funct3;
-                return;
-            }
+            // EEW from funct3: 000 -> 8, 101 -> 16, 110 -> 32, 111 -> 64 bits
+            const uint32_t element_size = vecdec::vectorMemElementBytes(mem_wb_reg_.instruction);
 
             uint64_t vl = registers_.ReadCsr(0xC20);
 
@@ -520,7 +516,7 @@ void RV5StageVM_Base::pipeline_memory()
                 uint64_t address =
                     ex_mem_reg_.alu_result + i * element_size;
 
-                uint32_t value = 0;
+                uint64_t value = 0;
 
                 if (element_size == 1)
                 {
@@ -530,9 +526,13 @@ void RV5StageVM_Base::pipeline_memory()
                 {
                     value = memory_controller_.readHalfWord(address);
                 }
-                else
+                else if (element_size == 4)
                 {
                     value = memory_controller_.readWord(address);
+                }
+                else
+                {
+                    value = memory_controller_.readDoubleWord(address);
                 }
 
                 // Write the element in little-endian byte order.
@@ -626,11 +626,7 @@ void RV5StageVM_Base::pipeline_memory()
         uint8_t opcode = ex_mem_reg_.instruction & 0x7F;
         uint8_t funct3 = (ex_mem_reg_.instruction >> 12) & 0x7;
 
-        bool is_vector_store =
-            (opcode == 0x27) &&
-            (funct3 == 0b000 ||
-             funct3 == 0b101 ||
-             funct3 == 0b110);
+        bool is_vector_store = vecdec::isVectorStore(ex_mem_reg_.instruction);
 
         if (is_vector_store)
         {
@@ -638,14 +634,7 @@ void RV5StageVM_Base::pipeline_memory()
             uint8_t vs3 = (ex_mem_reg_.instruction >> 7) & 0x1F;
 
             // Determine element width from funct3.
-            uint64_t element_size;
-
-            if (funct3 == 0b000)
-                element_size = 1;  // e8
-            else if (funct3 == 0b101)
-                element_size = 2;  // e16
-            else
-                element_size = 4;  // e32
+            const uint64_t element_size = vecdec::vectorMemElementBytes(ex_mem_reg_.instruction);
 
             // Read active vector length.
             uint64_t vl = registers_.ReadCsr(0xC20);
@@ -665,11 +654,11 @@ void RV5StageVM_Base::pipeline_memory()
                     read_bytes(address, element_size);
 
                 // Assemble the element in little-endian order.
-                uint32_t value = 0;
+                uint64_t value = 0;
 
                 for (uint64_t byte = 0; byte < element_size; ++byte)
                 {
-                    value |= static_cast<uint32_t>(
+                    value |= static_cast<uint64_t>(
                         vector_data[i * element_size + byte])
                         << (byte * 8);
                 }
@@ -685,9 +674,14 @@ void RV5StageVM_Base::pipeline_memory()
                     memory_controller_.writeHalfWord(
                         address, static_cast<uint16_t>(value));
                 }
-                else
+                else if (element_size == 4)
                 {
                     memory_controller_.writeWord(
+                        address, static_cast<uint32_t>(value));
+                }
+                else
+                {
+                    memory_controller_.writeDoubleWord(
                         address, value);
                 }
 
@@ -784,8 +778,8 @@ if (mem_wb_reg_.is_vsetvli)
     return;
 }
 
-// Special writeback for RVV vector loads.
-if (mem_wb_reg_.is_vector_load)
+// Special writeback for RVV vector loads and vector ALU results (RVV + custom instructions).
+if (mem_wb_reg_.is_vector_load || mem_wb_reg_.vreg_write)
 {
     auto old_value = registers_.ReadVpr(mem_wb_reg_.vrd);
     auto new_value = mem_wb_reg_.vector_memory_data;
@@ -847,6 +841,7 @@ if (mem_wb_reg_.is_vector_load)
         case 0b0110011: // R-Type
         case 0b0010011: // I-Type
         case 0b1010111:
+        case 0b0001011: // custom-0 (vsad writes a scalar register)
         case 0b0010111: // AUIPC
         case 0b0111011: // OP-32 R-type (ADDW, SUBW, MULW, DIVW, DIVUW, REMW, REMUW, SLLW, SRLW, SRAW)
         case 0b0011011: // OP-32 I-type (ADDIW, SLLIW, SRLIW, SRAIW)
@@ -1263,4 +1258,166 @@ void RV5StageVM_Base::print_pipeline_registers_debug()
 
     std::cout << "└──────────────────────────────────────────────────────────┘\n";
 }
+
+// ======================================================================================
+// RVV arithmetic + custom image instructions inside the 5-stage pipeline
+// ======================================================================================
+
+void RV5StageVM_Base::read_vector_operands(uint32_t instruction)
+{
+    // Operands are read in ID, exactly like the scalar registers, so the same distance-1 /
+    // distance-2 hazards exist and are handled by stalling (H variants) or by forwarding in EX.
+    const auto d = vecdec::decodeVectorArith(instruction);
+    if (!d.valid)
+        return;
+    const unsigned vd = (instruction >> 7) & 0x1F;
+    const unsigned field = (instruction >> 15) & 0x1F; // vs1 for vector-vector forms
+    const unsigned vs2 = (instruction >> 20) & 0x1F;
+    id_ex_reg_.vs1_data = registers_.ReadVpr(field);
+    id_ex_reg_.vs2_data = registers_.ReadVpr(vs2);
+    id_ex_reg_.vd_old_data = registers_.ReadVpr(vd);
+    if (d.form == vecdec::VectorForm::Rgb2Gray)
+    {
+        id_ex_reg_.vs2b_data = registers_.ReadVpr(vs2 + 1);
+        id_ex_reg_.vs2c_data = registers_.ReadVpr(vs2 + 2);
+    }
+}
+
+void RV5StageVM_Base::execute_vector_stage(uint64_t rs1_value, bool forwarding,
+                                           uint64_t &alu_result)
+{
+    using vecdec::VectorForm;
+    using VReg = alu::VReg;
+    const uint32_t inst = id_ex_reg_.instruction;
+    const auto d = vecdec::decodeVectorArith(inst);
+
+    // The vector fields of EX/MEM are rewritten every cycle; keep the previous cycle's values
+    // for the hazard unit (same scheme as prev_reg_write / prev_rd for scalar registers).
+    ex_mem_reg_.prev_vreg_write = ex_mem_reg_.vreg_write;
+    ex_mem_reg_.prev_vrd = ex_mem_reg_.vrd;
+    ex_mem_reg_.prev_vload = ex_mem_reg_.vload;
+
+    bool vreg_write = false;
+    bool vload = false;
+    uint8_t vrd = static_cast<uint8_t>((inst >> 7) & 0x1F);
+    VReg result{};
+
+    if (vecdec::isVectorLoad(inst))
+    {
+        // the data is loaded in MEM and written in WB; EX only records the destination
+        vreg_write = true;
+        vload = true;
+    }
+    else if (d.valid)
+    {
+        // vl / vtype: a vsetvli one instruction ahead (now in MEM) has not reached WB yet, so its
+        // result is bypassed from EX/MEM. Older vsetvli instructions have already updated the CSRs.
+        uint64_t vl;
+        uint64_t vtype;
+        if (ex_mem_reg_.is_vsetvli)
+        {
+            vl = ex_mem_reg_.new_vl;
+            vtype = ex_mem_reg_.new_vtype;
+        }
+        else
+        {
+            vl = registers_.ReadCsr(0xC20);
+            vtype = registers_.ReadCsr(0xC21);
+        }
+        const unsigned sew_bytes = 1u << ((vtype >> 3) & 0b111);
+
+        // Vector operand forwarding (forwarding variants only), same priority as the scalar
+        // forwarding unit: EX/MEM (distance 1) beats MEM/WB (distance 2).
+        auto fwd = [&](uint8_t idx, const VReg &from_id) -> VReg
+        {
+            if (forwarding)
+            {
+                if (ex_mem_reg_.vreg_write && !ex_mem_reg_.vload && ex_mem_reg_.vrd == idx)
+                    return ex_mem_reg_.vector_result;
+                if (mem_wb_reg_.prev_vreg_write && mem_wb_reg_.prev_vrd == idx)
+                    return mem_wb_reg_.prev_vector_data;
+            }
+            return from_id;
+        };
+
+        const uint8_t field = (inst >> 15) & 0x1F;
+        const uint8_t vs2 = (inst >> 20) & 0x1F;
+        const VReg v_vs2 = fwd(vs2, id_ex_reg_.vs2_data);
+        const VReg v_vs1 = fwd(field, id_ex_reg_.vs1_data);
+        const VReg v_old = fwd(vrd, id_ex_reg_.vd_old_data);
+
+        switch (d.form)
+        {
+        case VectorForm::VectorVector:
+            result = alu::Alu::executeVector(d.op, v_vs2, v_vs1, v_old, vl, sew_bytes);
+            vreg_write = true;
+            break;
+        case VectorForm::VectorScalar:
+            result = alu::Alu::executeVectorScalar(d.op, v_vs2, rs1_value, v_old, vl, sew_bytes);
+            vreg_write = true;
+            break;
+        case VectorForm::VectorImmediate:
+        {
+            // vmv.v.i takes a signed 5-bit immediate, vsrl.vi an unsigned one.
+            const uint64_t imm =
+                (d.op == alu::VecOp::MV)
+                    ? static_cast<uint64_t>(static_cast<int64_t>(field >= 16 ? int(field) - 32 : int(field)))
+                    : static_cast<uint64_t>(field);
+            result = alu::Alu::executeVectorScalar(d.op, v_vs2, imm, v_old, vl, sew_bytes);
+            vreg_write = true;
+            break;
+        }
+        case VectorForm::MoveToScalar:
+            alu_result = static_cast<uint64_t>(alu::Alu::vectorElement0Signed(v_vs2, sew_bytes));
+            break;
+        case VectorForm::SadToScalar:
+            alu_result = alu::Alu::vectorSad(v_vs2, v_vs1, vl, sew_bytes);
+            break;
+        case VectorForm::Rgb2Gray:
+            result = alu::Alu::executeRgb2Y(v_vs2, fwd(vs2 + 1, id_ex_reg_.vs2b_data),
+                                            fwd(vs2 + 2, id_ex_reg_.vs2c_data), v_old, vl,
+                                            sew_bytes);
+            vreg_write = true;
+            break;
+        case VectorForm::Convolve3:
+            result = alu::Alu::executeConv3(v_vs2, rs1_value, v_old, vl, sew_bytes);
+            vreg_write = true;
+            break;
+        default:
+            break;
+        }
+    }
+
+    ex_mem_reg_.vreg_write = vreg_write;
+    ex_mem_reg_.vload = vload;
+    ex_mem_reg_.vrd = vrd;
+    ex_mem_reg_.vector_result = result;
+}
+
+int RV5StageVM_Base::vector_hazard_stalls(bool forwarding) const
+{
+    // Called after EX in the same cycle as check_data_hazard(): ex_mem_reg_ holds the instruction
+    // that just executed (distance 1) and ex_mem_reg_.prev_* the one before it (distance 2).
+    const auto d = vecdec::decodeVectorArith(if_id_reg_.instruction);
+    if (!d.valid)
+        return 0;
+    const auto src = vecdec::vectorSources(if_id_reg_.instruction, d);
+    auto reads = [&](bool writes, uint8_t reg)
+    {
+        if (!writes)
+            return false;
+        for (int i = 0; i < src.count; ++i)
+            if (src.reg[i] == reg)
+                return true;
+        return false;
+    };
+    const bool dist1 = reads(ex_mem_reg_.vreg_write, ex_mem_reg_.vrd);
+    const bool dist2 = reads(ex_mem_reg_.prev_vreg_write, ex_mem_reg_.prev_vrd);
+    if (forwarding)
+        return (dist1 && ex_mem_reg_.vload) ? 1 : 0; // vector load-use: data not ready in EX
+    if (dist1)
+        return 2;
+    return dist2 ? 1 : 0;
+}
+
 }//namespace Kites

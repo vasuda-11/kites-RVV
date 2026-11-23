@@ -110,7 +110,7 @@ void RVSSControlUnit::SetControlSignals(uint32_t instruction)
         mem_to_reg_ = true;
         mem_read_ = true;
 
-        bool is_vector_load =(funct3 == 0b000 || funct3 == 0b101 || funct3 == 0b110);
+        bool is_vector_load =(funct3 == 0b000 || funct3 == 0b101 || funct3 == 0b110 || funct3 == 0b111);
 
             reg_write_ = !is_vector_load;
             break;
@@ -939,7 +939,7 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
         {
             alu_src_ = true;
             mem_read_ = true;
-            if (((instruction >> 12) & 0b111) != 0b110)   // flw/fld only, not vle32.v
+            if (((instruction >> 12) & 0b111) != 0b110 && ((instruction >> 12) & 0b111) != 0b111)   // flw/fld only, not vle32/64.v
             {
                 mem_to_reg_ = true;
                 reg_write_ = true;
@@ -968,6 +968,10 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
         }
         case 0b110:
         { //VLE32.V
+            return alu::AluOp::ADD;
+        }
+        case 0b111:
+        { //VLE64.V
             return alu::AluOp::ADD;
         }
         case 0b101:
@@ -1000,6 +1004,10 @@ alu::AluOp RVSSControlUnit::GetAluSignal(uint32_t instruction, bool ALUOp)
         }
         case 0b110:
         { //VSE32.V
+             return alu::AluOp::ADD;
+        }
+        case 0b111:
+        { //VSE64.V
              return alu::AluOp::ADD;
         }
         case 0b101:

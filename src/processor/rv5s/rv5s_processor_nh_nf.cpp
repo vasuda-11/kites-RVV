@@ -9,6 +9,7 @@
  * * @author Atharva and Harshit
  */
 #include "processor/rv5s/rv5s_processor_nh_nf.h"
+#include "processor/vector_decode.h"
 #include "common/instructions.h"
 #include "config/config.h"
 #include "common/debug_colors.h"
@@ -216,17 +217,8 @@ void RV5StageProcessorNHNF::pipeline_execute()
 
 uint64_t alu_in1 = id_ex_reg_.reg1_data;
 
-const bool is_vector_load =
-    (opcode == 0x07) &&
-    (funct3 == 0b000 ||
-     funct3 == 0b101 ||
-     funct3 == 0b110);
-
-const bool is_vector_store =
-    (opcode == 0x27) &&
-    (funct3 == 0b000 ||
-     funct3 == 0b101 ||
-     funct3 == 0b110);
+const bool is_vector_load = vecdec::isVectorLoad(instruction);
+const bool is_vector_store = vecdec::isVectorStore(instruction);
 
 // Unit-stride vector memory instructions have zero offset.
 uint64_t alu_in2 =
@@ -275,6 +267,10 @@ const bool is_vsetvli = (opcode == 0x57) && (funct3 == 0x7);
     {
         alu_result = static_cast<uint64_t>(id_ex_reg_.imm << 12);
     }
+
+    // RVV arithmetic / custom image instructions (no hazard detection and no forwarding: the
+    // programmer must separate dependent instructions, exactly as for scalar code)
+    execute_vector_stage(alu_in1, /*forwarding=*/false, alu_result);
 
     // Latch data for EX/MEM Register
     ex_mem_reg_.prev_reg_write = ex_mem_reg_.reg_write;

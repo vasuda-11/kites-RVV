@@ -8,6 +8,8 @@
  * @author Atharva and Harshit
  */
 #include "processor/rv5s/rv5s_processor_h_nf.h"
+#include "processor/vector_decode.h"
+#include <algorithm>
 #include "common/instructions.h"
 #include "config/config.h"
 #include "ui/processor_tab/processor_designs/rv5s_processor_h_nf_circuit_scene.h"
@@ -161,7 +163,8 @@ void RV5StageProcessorHNF::Step()
     }
     else
     {
-        stalls_needed = check_data_hazard(if_id_reg_, id_ex_reg_, ex_mem_reg_, false);
+        stalls_needed = std::max(check_data_hazard(if_id_reg_, id_ex_reg_, ex_mem_reg_, false),
+                                 vector_hazard_stalls(false));
         if (stalls_needed > 0)
         {
             stall_cycles_ = stalls_needed - 1;
@@ -215,17 +218,8 @@ void RV5StageProcessorHNF::pipeline_execute()
     uint8_t opcode = cur_instruction & 0x7F;
     uint8_t funct3 = (cur_instruction >> 12) & 0x7;
 
-    const bool is_vector_load =
-    (opcode == 0x07) &&
-    (funct3 == 0b000 ||
-     funct3 == 0b101 ||
-     funct3 == 0b110);
-
-    const bool is_vector_store =
-    (opcode == 0x27) &&
-    (funct3 == 0b000 ||
-     funct3 == 0b101 ||
-     funct3 == 0b110);
+    const bool is_vector_load = vecdec::isVectorLoad(cur_instruction);
+    const bool is_vector_store = vecdec::isVectorStore(cur_instruction);
 
     bool is_vsetvli = (opcode == 0x57) && (funct3 == 0x7);
     const bool is_f_instruction = instruction_set::isFInstruction(cur_instruction);
@@ -279,6 +273,10 @@ void RV5StageProcessorHNF::pipeline_execute()
     {
         alu_result = static_cast<uint64_t>(id_ex_reg_.imm << 12);
     }
+
+    // RVV arithmetic / custom image instructions (no forwarding in this variant: operands come
+    // from ID; the hazard unit stalls until they are written back)
+    execute_vector_stage(alu_in1, /*forwarding=*/false, alu_result);
 
     ex_mem_reg_.prev_reg_write = ex_mem_reg_.reg_write;
     ex_mem_reg_.prev_rd = ex_mem_reg_.rd;
